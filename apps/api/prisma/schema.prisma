@@ -1,0 +1,220 @@
+// Postgres is the system of record for documents, versions, attempts, values and reviews.
+// Files (original.pdf, parsed.txt) live in STORAGE_ROOT; rows keep relative paths.
+// Every table: created_at / updated_at / deleted_at (soft delete; no current flow deletes).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DocumentType {
+  invoice
+  lease
+  market_report
+
+  @@map("document_type")
+}
+
+enum VersionStatus {
+  queued
+  extracting
+  extracted
+  failed
+  superseded
+
+  @@map("version_status")
+}
+
+enum AttemptStage {
+  parse
+  llm
+
+  @@map("attempt_stage")
+}
+
+enum AttemptStatus {
+  queued
+  running
+  succeeded
+  failed
+  abandoned
+  cancelled
+
+  @@map("attempt_status")
+}
+
+enum ReviewStatus {
+  pending
+  approved
+  corrected
+  carried_over
+
+  @@map("review_status")
+}
+
+enum ReviewAction {
+  approve
+  correct
+
+  @@map("review_action")
+}
+
+enum ReviewSourceType {
+  human
+  carry_over
+
+  @@map("review_source_type")
+}
+
+enum ChangeKind {
+  initial
+  unchanged
+  changed
+  added
+
+  @@map("change_kind")
+}
+
+enum GapReason {
+  not_found
+  evidence_not_verbatim
+  value_not_in_evidence
+  invalid_format
+  model_omitted
+
+  @@map("gap_reason")
+}
+
+model Document {
+  id    String       @id // seed uses manifest ids, e.g. "doc-invoice-001"
+  type  DocumentType
+  title String
+
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime  @updatedAt @db.Timestamptz(3)
+  deleted_at DateTime? @db.Timestamptz(3)
+
+  versions DocumentVersion[]
+  attempts ExtractionAttempt[]
+
+  @@map("documents")
+}
+
+/// Current version = MAX(version_no); active (reviewable) version = MAX(version_no) WHERE status = extracted.
+model DocumentVersion {
+  id          String        @id @default(uuid()) @db.Uuid
+  document_id String
+  version_no  Int
+  status      VersionStatus @default(queued)
+  file_path   String // documents/<id>/v<n>/original.pdf
+  text_path   String? // set by the parse stage's /complete; frozen after
+  /// { file: { original_name, mime_type, size, sha256 }, text?: { sha256, parser, pages, chars } }
+  meta        Json          @default("{}")
+
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime  @updatedAt @db.Timestamptz(3)
+  deleted_at DateTime? @db.Timestamptz(3)
+
+  document Document            @relation(fields: [document_id], references: [id])
+  attempts ExtractionAttempt[]
+  values   ExtractedValue[]
+
+  // Full (not partial): version numbers are never reused, even after a soft delete.
+  @@unique([document_id, version_no])
+  // Reconciler scan (status IN queued/extracting). Predicate kept to `deleted_at IS NULL`:
+  // Postgres rewrites IN-lists to `= ANY(ARRAY[..])`, which Prisma would report as drift forever.
+  @@index([status], map: "document_versions_status_live_idx", where: raw("deleted_at IS NULL"))
+  @@map("document_versions")
+}
+
+/// One row per stage dispatch. id IS the BullMQ jobId.
+model ExtractionAttempt {
+  id          String        @id @default(uuid()) @db.Uuid
+  document_id String
+  version_id  String        @db.Uuid
+  stage       AttemptStage
+  status      AttemptStatus @default(queued)
+  prompt      Json? // llm stage only (brief: keep the prompt)
+  response    Json? // llm stage only (brief: keep the raw LLM response)
+  error       Json? // { code, message, retryable }
+  /// llm: { model, prompt_version, usage, tries } · parse: { parser, tries }
+  meta        Json          @default("{}")
+  started_at  DateTime?     @db.Timestamptz(3)
+  finished_at DateTime?     @db.Timestamptz(3)
+
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime  @updatedAt @db.Timestamptz(3)
+  deleted_at DateTime? @db.Timestamptz(3)
+
+  document Document         @relation(fields: [document_id], references: [id])
+  version  DocumentVersion  @relation(fields: [version_id], references: [id])
+  values   ExtractedValue[]
+
+  @@index([version_id, created_at])
+  @@map("extraction_attempts")
+}
+
+/// Immutable after insert, except the review projection (review_status, current_review_id).
+/// A gap has field_value NULL and a gap_reason (CHECK constraint in the migration).
+model ExtractedValue {
+  id                String       @id @default(uuid()) @db.Uuid
+  version_id        String       @db.Uuid
+  attempt_id        String       @db.Uuid
+  field_key         String
+  field_type        String // snapshot of the registry type: string | date | money | number | percent
+  field_value       Json? // typed + normalized; NULL => gap
+  evidence_text     String? // our slice of parsed.txt, never the LLM's string
+  evidence_start    Int?
+  evidence_end      Int?
+  gap_reason        GapReason?
+  gap_detail        String?
+  change_kind       ChangeKind   @default(initial)
+  previous_value_id String?      @db.Uuid // same field in the baseline version
+  review_status     ReviewStatus @default(pending)
+  current_review_id String?      @unique @db.Uuid
+
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime  @updatedAt @db.Timestamptz(3)
+  deleted_at DateTime? @db.Timestamptz(3)
+
+  version        DocumentVersion   @relation(fields: [version_id], references: [id])
+  attempt        ExtractionAttempt @relation(fields: [attempt_id], references: [id])
+  previous_value ExtractedValue?   @relation("ValueHistory", fields: [previous_value_id], references: [id])
+  next_values    ExtractedValue[]  @relation("ValueHistory")
+  current_review Review?           @relation("CurrentReview", fields: [current_review_id], references: [id])
+  reviews        Review[]          @relation("ValueReviews")
+
+  // The last line of defence against duplicate extraction: one live value per field per version.
+  @@unique([version_id, field_key], map: "extracted_values_version_field_key", where: raw("deleted_at IS NULL"))
+  @@index([version_id, review_status])
+  @@map("extracted_values")
+}
+
+/// Append-only. effective value = correct ? corrected_value : extracted field_value.
+model Review {
+  id                 String           @id @default(uuid()) @db.Uuid
+  value_id           String           @db.Uuid
+  action             ReviewAction
+  corrected_value    Json? // required iff action = correct
+  note               String?
+  review_source_type ReviewSourceType
+  /// human: NULL until a users table exists · carry_over: id of the ROOT human review (no FK)
+  review_source_id   String?          @db.Uuid
+
+  created_at DateTime  @default(now()) @db.Timestamptz(3)
+  updated_at DateTime  @updatedAt @db.Timestamptz(3)
+  deleted_at DateTime? @db.Timestamptz(3)
+
+  value             ExtractedValue  @relation("ValueReviews", fields: [value_id], references: [id])
+  current_for_value ExtractedValue? @relation("CurrentReview")
+
+  @@index([value_id, created_at])
+  @@map("reviews")
+}

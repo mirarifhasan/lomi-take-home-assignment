@@ -13,7 +13,7 @@ docker compose up --build
 |---|---|
 | Review UI | http://localhost:5173 |
 | API | http://localhost:3001 (`GET /health`) |
-| Postgres (host) | `localhost:5442` (user/pass/db `lomi`) |
+| Postgres (host) | `localhost:5442` (user/pass/db `lomi`) — migrated + seeded on API boot |
 | Redis (host) | `localhost:6389` |
 
 Host ports for Postgres and Redis are deliberately non-default so they don't clash with other local
@@ -38,3 +38,15 @@ packages/shared  cross-process contract: field registry, value schemas, job payl
 
 `pnpm check` runs `lint → typecheck → test → build` through Turborepo.
 `pnpm test:e2e` runs the API e2e tests (needs `docker compose up -d postgres redis`).
+
+## Database
+
+```sh
+cd apps/api
+pnpm db:migrate:dev --name <change>   # create + apply a migration (local)
+pnpm db:migrate                       # apply migrations (what the container runs)
+pnpm db:seed                          # idempotent: seeds v1 of each fixture as `queued`
+```
+
+Files live in `./storage` (bind-mounted into the containers), so the API's DB rows and the files
+on disk stay consistent whether you run via Docker or `pnpm dev`.

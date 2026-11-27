@@ -2,8 +2,10 @@ packages:
   - apps/*
   - packages/*
 allowBuilds:
+  '@prisma/engines': true
   esbuild: true
   msgpackr-extract: false
+  prisma: true
 minimumReleaseAgeExclude:
   - '@oxlint-tsgolint/darwin-arm64@7.0.2009'
   - '@oxlint-tsgolint/darwin-x64@7.0.2009'

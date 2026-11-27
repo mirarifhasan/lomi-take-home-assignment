@@ -33,7 +33,9 @@ services:
 
   api:
     build: { context: ., args: { APP: api } }
-    command: ['node', 'dist/main.js'] # node directly (not pnpm) so SIGTERM reaches enableShutdownHooks
+    # migrate -> seed (idempotent; writes queued rows only, no enqueue) -> API.
+    # `exec` makes node replace sh, so SIGTERM (via tini) reaches Nest's shutdown hooks.
+    command: ['sh', '-c', './node_modules/.bin/prisma migrate deploy && node dist/seed/main.js && exec node dist/main.js']
     init: true
     environment:
       PORT: '3001'
@@ -41,7 +43,7 @@ services:
       REDIS_URL: redis://redis:6379
       STORAGE_ROOT: /data/storage
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
-    volumes: [storage:/data/storage]
+    volumes: ['./storage:/data/storage'] # bind mount: same files for docker and local `pnpm dev`
     ports: ['3001:3001']
     depends_on:
       postgres: { condition: service_healthy }
@@ -69,7 +71,7 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    volumes: [storage:/data/storage] # writes only parsed.txt (enforced in code)
+    volumes: ['./storage:/data/storage'] # writes only parsed.txt (enforced in code)
     depends_on:
       redis: { condition: service_healthy }
       api: { condition: service_healthy }
@@ -88,4 +90,3 @@ services:
 volumes:
   pgdata:
   redisdata:
-  storage:

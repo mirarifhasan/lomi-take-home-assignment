@@ -7,7 +7,10 @@ ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0
-RUN corepack enable
+# openssl: Prisma's schema engine (prisma migrate deploy) needs libssl at build and run time.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable
 WORKDIR /repo
 
 FROM base AS pruned

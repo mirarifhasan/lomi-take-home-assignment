@@ -34,6 +34,7 @@ export function isApiError(body: unknown): body is ApiError {
 }
 
 export interface HealthData {
+  postgres: 'up' | 'down';
   redis: 'up' | 'down';
   storage: 'up' | 'down';
 }

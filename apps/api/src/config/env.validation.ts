@@ -27,6 +27,11 @@ export class EnvironmentVariables {
   @IsString()
   @MinLength(8)
   INTERNAL_TOKEN = 'dev-internal-token';
+
+  /** Absolute after validation. The brief's fixtures (seed source). */
+  @IsString()
+  @MinLength(1)
+  FIXTURES_DIR = '../../fixtures';
 }
 
 /** Passed to ConfigModule.forRoot({ validate }). Fails fast at boot on bad env. */
@@ -38,5 +43,6 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   const errors = validateSync(env);
   if (errors.length) throw new Error(`Invalid environment: ${flattenValidationErrors(errors).join('; ')}`);
   env.STORAGE_ROOT = path.resolve(env.STORAGE_ROOT);
+  env.FIXTURES_DIR = path.resolve(env.FIXTURES_DIR);
   return env;
 }

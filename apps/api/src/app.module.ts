@@ -5,8 +5,10 @@ import { ConfigModule } from '@nestjs/config';
 import { QUEUES } from '@lomi/shared';
 import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { RedisService } from './redis/redis.service.js';
+import { StorageModule } from './storage/storage.module.js';
 
 @Module({
   imports: [
@@ -17,6 +19,8 @@ import { RedisService } from './redis/redis.service.js';
       envFilePath: path.resolve('../../.env'),
       validate: validateEnv,
     }),
+    PrismaModule,
+    StorageModule,
     RedisModule,
     BullModule.forRootAsync({
       inject: [RedisService],

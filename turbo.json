@@ -19,12 +19,14 @@
     "LLM_CONCURRENCY",
     "LLM_PROVIDER",
     "LLM_MODEL",
-    "ANTHROPIC_API_KEY"
+    "ANTHROPIC_API_KEY",
+    "FIXTURES_DIR"
   ],
   "tasks": {
     "db:generate": {
       "inputs": [
-        "prisma/**"
+        "prisma/**",
+        "prisma.config.ts"
       ],
       "outputs": [
         "src/generated/**"

@@ -18,7 +18,7 @@ export function App() {
         <h1 style={{ margin: 0 }}>Extraction review</h1>
         <small data-testid="health">
           {status}
-          {health.data && ` · redis ${health.data.redis} · storage ${health.data.storage}`}
+          {health.data && ` · postgres ${health.data.postgres} · redis ${health.data.redis} · storage ${health.data.storage}`}
         </small>
       </header>
       <p style={{ color: '#666' }}>Document list and review screens arrive in M6.</p>

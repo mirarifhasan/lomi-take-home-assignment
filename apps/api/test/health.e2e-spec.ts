@@ -5,7 +5,7 @@ import { AppModule } from '../src/app.module.js';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
 
-describe('GET /health (e2e, needs Redis)', () => {
+describe('GET /health (e2e, needs Postgres + Redis)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
@@ -20,7 +20,7 @@ describe('GET /health (e2e, needs Redis)', () => {
 
   it('returns the team envelope with dependency statuses', async () => {
     const res = await request(app.getHttpServer()).get('/health').expect(200);
-    expect(res.body).toEqual({ status: 200, message: 'Healthy', data: { redis: 'up', storage: 'up' } });
+    expect(res.body).toEqual({ status: 200, message: 'Healthy', data: { postgres: 'up', redis: 'up', storage: 'up' } });
   });
 
   it('formats unknown routes with the error envelope', async () => {

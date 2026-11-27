@@ -4,20 +4,29 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { HealthData } from '@lomi/shared';
 import type { EnvironmentVariables } from '../config/env.validation.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
+
+const status = (up: boolean): 'up' | 'down' => (up ? 'up' : 'down');
 
 @Injectable()
 export class HealthService {
   constructor(
+    private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
-  // Postgres check is added with the Prisma module (M1).
   async check(): Promise<{ healthy: boolean; data: HealthData }> {
-    const [redis, storage] = await Promise.all([this.redis.isHealthy(), this.storageWritable()]);
-    const data: HealthData = { redis: redis ? 'up' : 'down', storage: storage ? 'up' : 'down' };
-    return { healthy: redis && storage, data };
+    const [postgres, redis, storage] = await Promise.all([
+      this.prisma.isHealthy(),
+      this.redis.isHealthy(),
+      this.storageWritable(),
+    ]);
+    return {
+      healthy: postgres && redis && storage,
+      data: { postgres: status(postgres), redis: status(redis), storage: status(storage) },
+    };
   }
 
   private async storageWritable(): Promise<boolean> {

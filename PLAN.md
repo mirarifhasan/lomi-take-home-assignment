@@ -1,7 +1,18 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v5** — M0 done (revised after review). Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v6** — M0 + M1 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M1 (implementation findings)
+- **Partial indexes live in `schema.prisma`**, via Prisma 7's `partialIndexes` preview feature, so `migrate dev` doesn't report drift. The reconciler's index predicate is `deleted_at IS NULL`. Postgres rewrites `status IN (...)` to `= ANY(ARRAY[...])`, which Prisma would report as drift forever.
+- **The DB enforces five CHECKs:**
+  - a gap XOR a value;
+  - `corrected_value` present iff the action is `correct`;
+  - a carry-over review has a source;
+  - no JSON-literal `null` in `field_value` or `corrected_value`. A JSON `null` is not SQL `NULL`, so without this a row could have neither a value nor a gap reason. A probe caught it. App code writes gaps with `Prisma.DbNull`.
+- ~~Soft-delete extension~~ **removed after review** (it needed hacks around Prisma). The `deleted_at` columns stay as a convention; nothing writes them yet. `PrismaService` extends `PrismaClient` directly, and `prisma.config.ts` loads `.env` with dotenv.
+- **Storage is a bind mount of `./storage`** (not a named volume), so Docker and local `pnpm dev` see the same files the shared Postgres points at.
+- **The API container runs** `prisma migrate deploy && node dist/seed/main.js && exec node dist/main.js`. The image includes `openssl`, which Prisma's schema engine needs.
 
 ### Changes since v4 (M0 review)
 - **class-validator + class-transformer replace zod everywhere.** The API uses a global `ValidationPipe`. Job payloads are DTO classes in `@lomi/shared/dto`.
@@ -73,7 +84,7 @@ report:     Q3 2025 | Eastport-Harborview Submarket | 4.2 | 1985 USD | 3.8 | GAP
 | API | **NestJS 12** (ESM) + `@nestjs/bullmq` + `@nestjs/schedule` + `@nestjs/config` | Modules map to documents / reviews / extraction. |
 | Worker | **NestJS 12 application context** (no HTTP) + `@nestjs/bullmq` `@Processor` classes | Same conventions as the API (DI, config, lifecycle hooks). Graceful shutdown comes for free: workers close in `onModuleDestroy`, then Redis quits. |
 | Validation | **class-validator + class-transformer**: global `ValidationPipe` in the API, `validatePlain()` for job payloads in the worker | Nest-native. DTO classes live in `@lomi/shared/dto`, which the web app never imports. |
-| ORM | **Prisma** (interactive tx; `$queryRaw` only for `SELECT … FOR UPDATE`) + soft-delete client extension | Lomi's stack. |
+| ORM | **Prisma 7** (pg driver adapter; interactive tx; `$queryRaw` only for `SELECT … FOR UPDATE`) | Lomi's stack. |
 | Queue | BullMQ on Redis 7 | Required. Locks, stalled detection, backoff and jobId dedupe for free. |
 | Storage | Local folder behind `StorageService` (API) / `TextWriter` (worker) | Simple. S3-ready interface. |
 | Language / lint | TypeScript 6.0, ESM everywhere (`nodenext`); oxlint (type-aware) | Matches the Nest 12 starter. TS 7 is skipped because tooling peers stop below it. |
@@ -106,7 +117,7 @@ LLM notes:
 │   │       ├── extraction/        dispatcher, internal callbacks, finalize, reconciler
 │   │       ├── domain/            PURE: evidence locator, grounding, carry-over
 │   │       ├── storage/           StorageService (local fs)
-│   │       └── common/            prisma (+ soft-delete ext), interceptors/response,
+│   │       └── common/            interceptors/response,
 │   │                              filters/http-exception, guards/internal-token
 │   ├── worker/                    NestJS app context (no HTTP); no DB
 │   │   └── src/                   config/, redis/, parse/{module,processor}, llm/{module,processor},
@@ -206,7 +217,7 @@ document_versions
   meta         jsonb                  -- { file: { original_name, mime_type, size, sha256 },
                                       --   text: { sha256, parser, pages, chars } }
   + created_at, updated_at, deleted_at
-  INDEX (status) WHERE status IN ('queued','extracting') AND deleted_at IS NULL
+  INDEX (status) WHERE deleted_at IS NULL     -- reconciler scan; see M1 note on IN-list drift
 
 extraction_attempts                   -- id IS the BullMQ jobId
   id           uuid PK
@@ -238,7 +249,8 @@ extracted_values
   current_review_id uuid NULL FK
   + created_at, updated_at, deleted_at
   CHECK ((field_value IS NULL) = (gap_reason IS NOT NULL))
-  UNIQUE (version_id, field_key) WHERE deleted_at IS NULL   -- partial; raw SQL in migration
+  CHECK (field_value IS NULL OR jsonb_typeof(field_value) <> 'null')   -- no JSON-literal null
+  UNIQUE (version_id, field_key) WHERE deleted_at IS NULL   -- partial (Prisma partialIndexes preview)
   INDEX (version_id, review_status)
 
 reviews                               -- append-only
@@ -254,11 +266,10 @@ reviews                               -- append-only
   INDEX (value_id, created_at)
 ```
 
-**Soft-delete rules:**
+**`deleted_at` (convention, not yet a feature):**
 
-- A Prisma client extension adds `deleted_at IS NULL` to every read and turns `delete` into `update deleted_at = now()`. Raw SQL (the locks, the reconciler scan) includes the filter explicitly.
-- **No flow in scope deletes anything.** The brief says old versions and reviews must stay queryable. `deleted_at` exists for convention and future admin removal. Reviews are never soft-deleted by the app.
-- `UNIQUE(document_id, version_no)` stays a **full** unique, so version numbers are never reused, even after a soft delete. `UNIQUE(version_id, field_key)` is **partial** (`WHERE deleted_at IS NULL`). Prisma can't express partial uniques, so it's added as raw SQL in the migration.
+- Every table has the column, but **no flow sets it**. The brief requires old versions and reviews to stay queryable, and there's no delete endpoint. A soft-delete layer was tried and removed, because filtering reads needed Prisma-extension hacks. If deletes arrive later, they'll be added deliberately, with explicit `deleted_at: null` filters where needed.
+- `UNIQUE(document_id, version_no)` is a **full** unique, so version numbers are never reused. `UNIQUE(version_id, field_key)` is **partial** (`WHERE deleted_at IS NULL`), which is equivalent to a full unique while nothing is deleted. Both are declared in `schema.prisma` (the `partialIndexes` preview), so there's no drift.
 
 **Derived, not stored:** current version = `MAX(version_no)`. Active version = `MAX(version_no) WHERE status='extracted'`. Version error = latest attempt's `error`. Baseline = the version of `previous_value_id`.
 
@@ -591,7 +602,7 @@ Implementation notes:
 - **Filter:**
   - `HttpException` → its status and message(s).
   - `ValidationPipe` (class-validator) → `400`, one entry in `errors` per failed constraint.
-  - Prisma `P2002` (unique) → `409`; `P2025` (not found) → `404`.
+  - **No Prisma mapping in the filter.** Services translate *expected* outcomes into `HttpException`s with domain messages: `findUnique() === null` becomes `NotFoundException('Document not found')`, and a unique violation that is a legitimate outcome is caught locally and becomes a `ConflictException` with a specific message. Any Prisma error that reaches the filter is unexpected (e.g. the duplicate-value guard firing means a fence bug), so it becomes a logged `500`.
   - Anything else → `500` with a generic message, logged with a stack trace. The key is always `errors`.
 - **The UI branches on `status` only:** `409` → refetch and toast `errors[0]`, `422`/`400` → inline form errors. No machine codes are needed in the body. Typed exceptions (`ReviewConflictException`, `VersionNotActiveException`, …) exist only server-side.
 - **Internal callbacks use the same envelope.** The worker reads `data.proceed` and treats `409` as "stop".
@@ -710,8 +721,8 @@ Current version = latest uploaded. Active version = latest extracted (shown and 
 |---|---|---|
 | `postgres` | postgres:16 | volume, healthcheck, host port **5442** (`POSTGRES_HOST_PORT`) |
 | `redis` | redis:7 `--appendonly yes` | healthcheck, host port **6389** (`REDIS_HOST_PORT`) |
-| `api` | `prisma migrate deploy && prisma db seed && node dist/main` | :3001. `storage` volume. The seed copies fixture v1 PDFs and inserts version + attempt as `queued` **without enqueueing**; the boot reconciler dispatches them |
-| `worker` | `node dist/main` | Same `storage` volume (writes only `parsed.txt`). Env: `API_INTERNAL_URL`, `INTERNAL_TOKEN`, `ANTHROPIC_API_KEY` |
+| `api` | `prisma migrate deploy && node dist/seed/main.js && exec node dist/main.js` | :3001. `./storage` bind mount. The seed copies fixture v1 PDFs and inserts version + attempt as `queued` **without enqueueing**; the boot reconciler dispatches them |
+| `worker` | `node dist/main.js` | Same `./storage` bind mount (writes only `parsed.txt`). Env: `API_INTERNAL_URL`, `INTERNAL_TOKEN`, `ANTHROPIC_API_KEY` |
 | `web` | Vite preview of the built app | :5173, proxies `/api` → api |
 
 Containers run `node dist/main.js` directly with `init: true`. `pnpm start` would swallow SIGTERM and skip the graceful shutdown (verified).
@@ -743,7 +754,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | # | Milestone | Est. |
 |---|---|---|
 | M0 ✅ | Monorepo, turbo, compose, Nest (interceptor + filter + health) / worker (2 queue consumers) / Vite skeletons | 2h |
-| M1 | Prisma schema (+ soft-delete ext, partial unique migration), storage, seed | 2h |
+| M1 ✅ | Prisma schema (partial indexes, CHECKs), PrismaService, storage, seed | 2h |
 | M2 | `domain/`: locator, grounding, carry-over + unit tests | 4h |
 | M3 | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
 | M4 | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
@@ -783,7 +794,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | Concurrent new version | Supersede | Latest file is the truth |
 | "Unchanged" | Previous passage present + same span or same value | Position-independent, conservative |
 | Gaps across versions | Always re-pending | Nothing to compare |
-| Deletes | Soft delete (`deleted_at`), unused by current flows | Convention; history must remain |
+| Deletes | None. `deleted_at` columns exist by convention; no soft-delete layer yet | History must remain; no delete flow in scope |
 | Response format | `{ status, message, data }` / `{ status, message: "error", errors, data: null }` | Team convention |
 | UI updates | Conditional polling | Survives restarts; no extra infra |
 

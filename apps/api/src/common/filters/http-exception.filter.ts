@@ -5,8 +5,12 @@ import type { Response } from 'express';
 /**
  * Team convention error shape: { status, message: 'error', errors: string[], data: null }.
  * - HttpException (incl. ValidationPipe's BadRequest with a message array) -> its status + messages
- * - anything else -> 500 with a generic message (details only in logs)
- * Prisma error mapping (P2002 -> 409, P2025 -> 404) is added with the Prisma module in M1.
+ * - anything else -> 500 with a generic message, full error logged
+ *
+ * Deliberately ORM-agnostic: services translate *expected* Prisma outcomes into HttpExceptions
+ * with domain messages (e.g. findUnique() === null -> NotFoundException('Document not found')).
+ * Any Prisma error reaching this filter is unexpected (often a broken invariant, like the
+ * extracted_values unique guard firing), so it must surface as a logged 500, not a tidy 409.
  */
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {

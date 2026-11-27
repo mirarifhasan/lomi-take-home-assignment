@@ -6,6 +6,6 @@ coverage/
 .env
 .env.*
 !.env.example
-storage/
+/storage/
 apps/api/src/generated/
 .DS_Store
