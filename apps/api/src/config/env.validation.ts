@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { flattenValidationErrors } from '@lomi/shared/dto';
 import { plainToInstance, Type } from 'class-transformer';
-import { IsIn, IsInt, IsPositive, IsString, Matches, MinLength, validateSync } from 'class-validator';
+import { IsIn, IsInt, IsPositive, IsString, Matches, Min, MinLength, validateSync } from 'class-validator';
 
 /** Typed, validated env. Use as `ConfigService<EnvironmentVariables, true>`. */
 export class EnvironmentVariables {
@@ -27,6 +27,12 @@ export class EnvironmentVariables {
   @IsString()
   @MinLength(8)
   INTERNAL_TOKEN = 'dev-internal-token';
+
+  /** How often the reconciler compares Postgres with BullMQ. 0 disables it (tests call it directly). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  RECONCILE_INTERVAL_MS = 15_000;
 
   /** Absolute after validation. The brief's fixtures (seed source). */
   @IsString()

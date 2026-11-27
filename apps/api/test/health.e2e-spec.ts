@@ -1,22 +1,14 @@
-import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { AppModule } from '../src/app.module.js';
-import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter.js';
-import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
+import { createTestApp } from './setup/test-app.js';
 
 describe('GET /health (e2e, needs Postgres + Redis)', () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
-    app.useGlobalInterceptors(new ResponseInterceptor());
-    app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    app = await createTestApp();
   });
-
-  afterAll(async () => app?.close());
+  afterAll(() => app?.close());
 
   it('returns the team envelope with dependency statuses', async () => {
     const res = await request(app.getHttpServer()).get('/health').expect(200);

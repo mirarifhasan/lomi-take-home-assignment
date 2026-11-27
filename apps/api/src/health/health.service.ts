@@ -7,8 +7,6 @@ import type { EnvironmentVariables } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
 
-const status = (up: boolean): 'up' | 'down' => (up ? 'up' : 'down');
-
 @Injectable()
 export class HealthService {
   constructor(
@@ -25,7 +23,7 @@ export class HealthService {
     ]);
     return {
       healthy: postgres && redis && storage,
-      data: { postgres: status(postgres), redis: status(redis), storage: status(storage) },
+      data: { postgres: this.toStatus(postgres), redis: this.toStatus(redis), storage: this.toStatus(storage) },
     };
   }
 
@@ -38,5 +36,9 @@ export class HealthService {
     } catch {
       return false;
     }
+  }
+
+  private toStatus(up: boolean): 'up' | 'down' {
+    return up ? 'up' : 'down';
   }
 }

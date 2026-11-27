@@ -1,7 +1,21 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v7** — M0, M1, M2 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v8** — M0–M3 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M3 (implementation findings)
+- **The callback routes are `/complete/parse` and `/complete/llm`** (not one stage-dependent `/complete`), so each body has its own class-validator DTO through the global `ValidationPipe`. The shared contract lives in `@lomi/shared` (`callbacks.ts`) and `@lomi/shared/dto` (`callbacks.dto.ts`), and the M4 worker will use the same types.
+- **The API verifies the worker's parse report:** it re-hashes `parsed.txt` and requires the sha to match before recording the checkpoint.
+- **Every Redis call in the API is bounded** by ioredis `commandTimeout: 2000` on the API's client. BullMQ requires `maxRetriesPerRequest: null`, so without it a call to a dead Redis would hang an upload forever; checked by pausing Redis (`queue.add` rejects after 2.0s). Only the API sets it: the worker uses blocking `BZPOPMIN`. `RedisService.onModuleInit` waits for Redis once at boot, just as Prisma's `$connect` waits for Postgres. The pg pool has `connectionTimeoutMillis: 2000`. `dispatch()` never throws; a deferred dispatch is left to the reconciler.
+- **`RECONCILE_INTERVAL_MS`** (default 15000, `0` = off, which tests use to call `reconcileOnce()` directly).
+- **The global `ValidationPipe`, `ResponseInterceptor` and `HttpExceptionFilter` are `APP_PIPE`/`APP_INTERCEPTOR`/`APP_FILTER` providers in `AppModule`**, so the e2e tests get the same pipeline. `bootstrap()` in `main.ts` adds the 5 MB JSON body limit for LLM callbacks, shutdown hooks and `listen`.
+- **Code layout conventions:**
+  - Modules are split into `controllers/`, `services/`, `constants/` and `types/`.
+  - Service files hold only the injectable class; helpers are private methods, and constants live in `constants/`.
+  - The per-document row lock is `PrismaService.lockDocument(tx, id)` (raw SQL, because Prisma has no `FOR UPDATE`); M5 uploads and reviews will use it too.
+  - The fence (`lockAttempt`/`assertLive`) lives on `AttemptsService` and `FinalizeService` reuses it.
+- **The e2e tests are isolated** (`lomi_test` database, Redis DB 1). They never touch dev data, and the Docker worker (Redis DB 0) never consumes test jobs.
+- **Checked live in Docker:** the boot reconcile dispatched the seeded rows; the worker validated the payloads; its stub failed without a callback; the next tick marked the versions `failed` with `job_failed`. The seeded dev documents stay `failed` until M4 plus M5's retry, or a DB reset.
 
 ### Changes in M2 (implementation findings)
 - The pure domain code (`apps/api/src/domain/`) is built and tested: `NormalizedText` (with an offset map), `validateCandidates`, `isGrounded`, `sameFieldValue`, `decideCarryOver`. There's no Nest/Prisma/IO, so it can be tested in milliseconds.
@@ -123,7 +137,7 @@ LLM notes:
 │   │   └── src/
 │   │       ├── documents/         upload, list, detail, versions, progress, retry
 │   │       ├── reviews/           POST /values/:id/review, history
-│   │       ├── extraction/        dispatcher, internal callbacks, finalize, reconciler
+│   │       ├── extraction/        controllers/ (internal callbacks), services/ (dispatcher, attempts, finalize, reconciler), constants/, types/
 │   │       ├── domain/            PURE: evidence locator, grounding, carry-over
 │   │       ├── storage/           StorageService (local fs)
 │   │       └── common/            interceptors/response,
@@ -371,8 +385,8 @@ All callbacks share these properties:
 | Endpoint | Body | API behaviour | `data` |
 |---|---|---|---|
 | `POST /internal/attempts/:id/start` | `{ try }` | attempt → `running`, version → `extracting` | `{ proceed: true }` |
-| `POST /internal/attempts/:id/complete` (parse) | `{ text: { sha256, parser, pages, chars } }` | TX: set `text_path` + `meta.text` (**first write wins; frozen after**); attempt → `succeeded`; insert `llm` attempt (`queued`). After commit: enqueue `llm`. | `{ next_attempt_id }` |
-| `POST /internal/attempts/:id/complete` (llm) | `{ prompt, response, meta, candidates[] }` | Read `parsed.txt`, verify sha → **finalize TX** (§5.6) | `{ version_status }` |
+| `POST /internal/attempts/:id/complete/parse` | `{ text: { sha256, parser, pages, chars } }` | TX: set `text_path` + `meta.text` (**first write wins; frozen after**); attempt → `succeeded`; insert `llm` attempt (`queued`). After commit: enqueue `llm`. | `{ next_attempt_id }` |
+| `POST /internal/attempts/:id/complete/llm` | `{ prompt, response, meta, candidates[] }` | Read `parsed.txt`, verify sha → **finalize TX** (§5.6) | `{ version_status }` |
 | `POST /internal/attempts/:id/fail` | `{ error, retryable, final, prompt?, response? }` | Store error/prompt/response; if `final`: attempt → `failed`, version → `failed` | `{}` |
 
 - `candidates[]` is the LLM output after class-validator validation in the worker, one entry per field: `{ field, status: found|not_found, value, evidence, reason }`.
@@ -757,7 +771,11 @@ Added with the features they protect (still small):
   - the repeated-date trap → pending;
   - a hallucinated quote, an unsupported value, an omitted field and a not-found field each become a gap;
   - a quote spanning a newline is accepted, with exact raw offsets.
-- **M3, API e2e:** replayed `/complete` → still 5 values. Obliterating the queues (≈ FLUSHALL) → reconciler re-dispatches. A late callback on a superseded version → 409.
+- **M3 ✅, API e2e (3 tests, each checked by deliberately breaking the code and confirming a test fails):**
+  - parse → llm chaining through both queues, plus a replayed llm completion → still exactly 5 values;
+  - obliterating both queues (≈ FLUSHALL) → the reconciler re-adds the queued attempt (same jobId) and abandons + re-dispatches the running one;
+  - a late callback for a superseded version → 409 and no state change.
+  With the finalize fence removed, Postgres's unique index still refused the duplicate values.
 
 Deferred (listed in the README as next steps): the full grounding matrix per type, worker unit tests, a real-LLM eval script.
 
@@ -770,7 +788,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | M0 ✅ | Monorepo, turbo, compose, Nest (interceptor + filter + health) / worker (2 queue consumers) / Vite skeletons | 2h |
 | M1 ✅ | Prisma schema (partial indexes, CHECKs), PrismaService, storage, seed | 2h |
 | M2 ✅ | `domain/`: locator, grounding, carry-over + unit tests | 4h |
-| M3 | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
+| M3 ✅ | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
 | M4 | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
 | M5 | Public endpoints + review flow | 2h |
 | M6 | UI: list, detail, review, upload, polling, highlight | 5h |

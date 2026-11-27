@@ -6,4 +6,5 @@ import 'reflect-metadata';
 
 export * from './jobs.dto.js';
 export * from './field-values.dto.js';
+export * from './callbacks.dto.js';
 export * from './validate.js';
