@@ -1,0 +1,91 @@
+name: lomi
+
+# `docker compose up` starts everything. LLM settings come from your shell or a repo-root .env
+# (compose reads it automatically for ${...} interpolation).
+
+x-healthcheck: &fast-healthcheck
+  interval: 3s
+  timeout: 3s
+  retries: 30
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lomi
+      POSTGRES_PASSWORD: lomi
+      POSTGRES_DB: lomi
+    ports: ['${POSTGRES_HOST_PORT:-5442}:5432'] # host port avoids clashing with other local stacks
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *fast-healthcheck
+      test: ['CMD-SHELL', 'pg_isready -U lomi -d lomi']
+
+  redis:
+    image: redis:7-alpine
+    # AOF on = normal ops. The design also survives FLUSHALL (Postgres is the source of truth).
+    command: ['redis-server', '--appendonly', 'yes']
+    ports: ['${REDIS_HOST_PORT:-6389}:6379']
+    volumes: [redisdata:/data]
+    healthcheck:
+      <<: *fast-healthcheck
+      test: ['CMD', 'redis-cli', 'ping']
+
+  api:
+    build: { context: ., args: { APP: api } }
+    command: ['node', 'dist/main.js'] # node directly (not pnpm) so SIGTERM reaches enableShutdownHooks
+    init: true
+    environment:
+      PORT: '3001'
+      DATABASE_URL: postgresql://lomi:lomi@postgres:5432/lomi
+      REDIS_URL: redis://redis:6379
+      STORAGE_ROOT: /data/storage
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+    volumes: [storage:/data/storage]
+    ports: ['3001:3001']
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      <<: *fast-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., args: { APP: worker } }
+    command: ['node', 'dist/main.js'] # node directly (not pnpm) so SIGTERM triggers graceful close
+    init: true
+    stop_grace_period: 30s
+    environment:
+      REDIS_URL: redis://redis:6379
+      API_INTERNAL_URL: http://api:3001
+      STORAGE_ROOT: /data/storage
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-dev-internal-token}
+      WORKER_QUEUES: parse,llm
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes: [storage:/data/storage] # writes only parsed.txt (enforced in code)
+    depends_on:
+      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build: { context: ., args: { APP: web } }
+    init: true
+    environment:
+      API_PROXY_TARGET: http://api:3001
+    ports: ['5173:5173']
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:

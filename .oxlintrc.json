@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "env": {
+    "node": true,
+    "es2024": true
+  },
+  "rules": {
+    "typescript/no-explicit-any": "off",
+    "typescript/no-floating-promises": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "**/api/src/**",
+              "**/worker/src/**",
+              "**/web/src/**",
+              "**/apps/**",
+              "@lomi/api",
+              "@lomi/api/**",
+              "@lomi/worker",
+              "@lomi/worker/**",
+              "@lomi/web",
+              "@lomi/web/**"
+            ],
+            "message": "Apps must not import each other. Share code through @lomi/shared."
+          }
+        ]
+      }
+    ]
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/src/generated/**"
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "globalDependencies": [
+    "tsconfig.base.json",
+    ".oxlintrc.json"
+  ],
+  "globalPassThroughEnv": [
+    "NODE_ENV",
+    "PORT",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "STORAGE_ROOT",
+    "INTERNAL_TOKEN",
+    "API_INTERNAL_URL",
+    "API_PROXY_TARGET",
+    "WORKER_QUEUES",
+    "PARSE_CONCURRENCY",
+    "LLM_CONCURRENCY",
+    "LLM_PROVIDER",
+    "LLM_MODEL",
+    "ANTHROPIC_API_KEY"
+  ],
+  "tasks": {
+    "db:generate": {
+      "inputs": [
+        "prisma/**"
+      ],
+      "outputs": [
+        "src/generated/**"
+      ]
+    },
+    "build": {
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "inputs": [
+        "src/**",
+        "index.html",
+        "package.json",
+        "tsconfig*.json",
+        "vite.config.ts",
+        "nest-cli.json"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "tsconfig*.json"
+      ]
+    },
+    "lint": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "../../.oxlintrc.json"
+      ]
+    },
+    "test": {
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "inputs": [
+        "src/**",
+        "test/**",
+        "vitest.config.ts",
+        "../../fixtures/**"
+      ]
+    },
+    "test:e2e": {
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "cache": false
+    },
+    "dev": {
+      "dependsOn": [
+        "^build",
+        "db:generate"
+      ],
+      "cache": false,
+      "persistent": true
+    }
+  }
+}
