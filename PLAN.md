@@ -1,7 +1,37 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v8** — M0–M3 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v9** — M0–M4 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M4 (implementation findings)
+- **The worker is organized by stage, with shared plumbing in `common/`:**
+  - `common/http-clients/` holds `HttpClientsModule` with `internal-api/internal-api.client.ts` (`InternalApiClient`, the callbacks), following the team's http-clients layout but using native `fetch` instead of axios. `common/errors/` holds `StageError` and `StaleAttemptError`.
+  - `attempts/` holds `AttemptRunnerService` (the lifecycle every stage shares).
+  - `parse/` and `llm/` each have `processors/`, `services/` and `constants/`.
+  - `storage/` can write only `parsed.txt` (enforced in code).
+- **Stage lifecycle:**
+  - The runner calls `/start`, then the stage does its work and ends with its `/complete` callback.
+  - A `409` or `404` stops the stage quietly and completes the job.
+  - A retryable failure calls `/fail {final:false}` and rethrows, so BullMQ retries that stage.
+  - A permanent failure, or the last try, calls `/fail {final:true}` and throws `UnrecoverableError`.
+  - If even `/fail` can't be delivered, the BullMQ failure is picked up by the reconciler.
+- **Callback client:** network errors, 429 and 5xx are retried with backoff for about 60s (1, 2, 4, 8, 15, 15, 15 s) and then give up as `callback_unreachable` (retryable). Any other 4xx is a permanent `callback_rejected`.
+- **Parse:**
+  - Runs `unpdf` pinned to **2.2.3**, with pages merged.
+  - Checks the PDF against its sha256 first (`file_missing`, `file_corrupted`).
+  - An empty text layer is a permanent `no_text_layer` failure.
+  - Writes `parsed.txt` atomically: temp file, fsync, rename.
+  - **A test asserts that the worker's text for all 4 fixtures equals the API's fixture texts byte for byte**, so evidence offsets can't drift if the parser changes.
+- **LLM:**
+  - Calls the Messages API on `claude-opus-5-5` with `output_config: { effort: 'low', format: json_schema }`, streamed to `finalMessage()`. No temperature, which this model doesn't accept.
+  - **The schema has no unions or optional properties.** Every property is a required string, with `""` meaning "not applicable", which stays within the API's schema-complexity limits. The worker maps that flat output to typed candidates; a value that doesn't fit is passed through for the API to flag as `invalid_format`.
+  - `refusal` → `llm_refused`, `max_tokens` → `llm_truncated` and invalid JSON → `llm_bad_output` are permanent failures, and they keep the prompt and response on the attempt.
+  - 408/409/429/5xx and connection errors are retryable (`llm_unavailable`); the SDK also retries twice internally. Other 4xx errors are permanent (`llm_request_rejected`).
+  - With no API key the worker still boots, and every LLM attempt fails visibly as `llm_not_configured`.
+- **`LLM_PROVIDER=fake`:** a deterministic offline extractor. It reads `Label: value` lines named after the field key; every other field is `not_found`. Its output goes through the same API validation as Claude's.
+- **Tests (10, two mutants caught):** the parser matches the fixtures; the stage lifecycle (409 stops, retryable non-final, last try or permanent is final); the output mapping, bad output, and a union-free schema.
+- **Checked live in Docker** (isolated compose project, fake provider): seed → reconcile → parse → llm → all 3 seeded versions `extracted`, with `unpdf@2.2.3` recorded and values and gaps written.
+- The dev stack's seeded documents were marked `failed` during M3 and stay that way until M5's `POST /documents/:id/retry`.
 
 ### Changes in M3 (implementation findings)
 - **The callback routes are `/complete/parse` and `/complete/llm`** (not one stage-dependent `/complete`), so each body has its own class-validator DTO through the global `ValidationPipe`. The shared contract lives in `@lomi/shared` (`callbacks.ts`) and `@lomi/shared/dto` (`callbacks.dto.ts`), and the M4 worker will use the same types.
@@ -789,7 +819,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | M1 ✅ | Prisma schema (partial indexes, CHECKs), PrismaService, storage, seed | 2h |
 | M2 ✅ | `domain/`: locator, grounding, carry-over + unit tests | 4h |
 | M3 ✅ | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
-| M4 | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
+| M4 ✅ | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
 | M5 | Public endpoints + review flow | 2h |
 | M6 | UI: list, detail, review, upload, polling, highlight | 5h |
 | M7 | README, kill/FLUSHALL demo, video | 2h |
@@ -835,7 +865,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 ## 15. Open questions
 
 1. **Gaps carry-over:** stay conservative (always re-pending), or carry over a confirmed-absent gap when the new run also finds nothing?
-2. **Anthropic API key:** needed by M4 for the real LLM run. `LLM_PROVIDER=fake` covers everything before that.
+2. **Anthropic API key:** needed for a real LLM run (none is set locally, so M4 was verified with `LLM_PROVIDER=fake` and unit tests; the Claude path has not run against the live API yet).
 
 Locked: snake_case responses · `claude-opus-5-5` · no deploy.
 
