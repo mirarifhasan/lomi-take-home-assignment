@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { ATTEMPT_STAGES, type AttemptStage } from '@lomi/shared';
+import { AttemptStage } from '@lomi/shared';
 import { flattenValidationErrors } from '@lomi/shared/dto';
 import { plainToInstance, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsPositive, IsString, Matches, MinLength, validateSync } from 'class-validator';
@@ -64,5 +64,5 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
 /** Used by ConditionalModule before ConfigService exists; reads the raw (already loaded) env. */
 export function enabledQueues(env: NodeJS.ProcessEnv): AttemptStage[] {
   const raw = (env.WORKER_QUEUES ?? 'parse,llm').split(',').map((q) => q.trim());
-  return ATTEMPT_STAGES.filter((stage) => raw.includes(stage));
+  return Object.values(AttemptStage).filter((stage) => raw.includes(stage));
 }

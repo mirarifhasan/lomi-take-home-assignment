@@ -1,8 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    // Decorators for the class-validator DTOs. Design-type metadata isn't needed: nested types use
+    // explicit @Type(). (The dto entry still loads reflect-metadata — class-transformer requires it.)
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
     "strictPropertyInitialization": false,
     "rootDir": ".",
     "outDir": "dist",

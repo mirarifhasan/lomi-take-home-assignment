@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsIn, IsString, IsUUID, Matches, MinLength, ValidateNested } from 'class-validator';
-import { DOCUMENT_TYPES, FIELD_TYPES, type DocumentType, type FieldType } from '../fields.js';
+import { ArrayMinSize, IsArray, IsEnum, IsString, IsUUID, Matches, MinLength, ValidateNested } from 'class-validator';
+import { DocumentType, FieldType } from '../fields.js';
 import type { JobField, LlmJob, ParseJob, StoredFile } from '../queues.js';
 
 // `implements` keeps these classes and the plain interfaces in queues.ts from drifting apart.
@@ -38,7 +38,7 @@ export class JobFieldDto implements JobField {
   @IsString()
   key: string;
 
-  @IsIn(FIELD_TYPES)
+  @IsEnum(FieldType)
   type: FieldType;
 
   @IsString()
@@ -56,7 +56,7 @@ export class LlmJobDto implements LlmJob {
   @IsUUID()
   version_id: string;
 
-  @IsIn(DOCUMENT_TYPES)
+  @IsEnum(DocumentType)
   document_type: DocumentType;
 
   @ValidateNested()

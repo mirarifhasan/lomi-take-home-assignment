@@ -7,10 +7,12 @@ import type { DocumentType, FieldType } from './fields.js';
  * jobId is always the extraction attempt id.
  * Runtime validation of these payloads: `@lomi/shared/dto` (class-validator).
  */
-export const QUEUES = { parse: 'parse', llm: 'llm' } as const;
+export const AttemptStage = { parse: 'parse', llm: 'llm' } as const;
+export type AttemptStage = (typeof AttemptStage)[keyof typeof AttemptStage];
+
+/** Queue name per stage (identical today; kept separate so a queue can be renamed independently). */
+export const QUEUES = { parse: 'parse', llm: 'llm' } as const satisfies Record<AttemptStage, string>;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
-export const ATTEMPT_STAGES = ['parse', 'llm'] as const;
-export type AttemptStage = (typeof ATTEMPT_STAGES)[number];
 
 export interface StoredFile {
   /** Relative to STORAGE_ROOT. */

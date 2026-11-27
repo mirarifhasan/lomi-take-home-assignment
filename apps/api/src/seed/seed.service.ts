@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DOCUMENT_TYPES, type DocumentType } from '@lomi/shared';
+import { DocumentType } from '@lomi/shared';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -86,7 +86,7 @@ export class SeedService {
   }
 
   private documentType(entry: ManifestEntry): DocumentType {
-    if (!(DOCUMENT_TYPES as readonly string[]).includes(entry.type)) {
+    if (!(Object.values(DocumentType) as string[]).includes(entry.type)) {
       throw new Error(`Fixture ${entry.id} has unknown type "${entry.type}"`);
     }
     return entry.type as DocumentType;

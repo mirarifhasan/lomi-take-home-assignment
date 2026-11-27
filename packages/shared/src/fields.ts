@@ -1,10 +1,22 @@
+// Enum pattern: const object + same-named union type (see values.ts for why not a TS `enum`).
+
 /** Document types we accept. Mirrors fixtures/expected-fields.json (guarded by a test). */
-export const DOCUMENT_TYPES = ['invoice', 'lease', 'market_report'] as const;
-export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const DocumentType = {
+  invoice: 'invoice',
+  lease: 'lease',
+  market_report: 'market_report',
+} as const;
+export type DocumentType = (typeof DocumentType)[keyof typeof DocumentType];
 
 /** The data type of a field — drives validation, evidence grounding and the UI correction input. */
-export const FIELD_TYPES = ['string', 'date', 'money', 'number', 'percent'] as const;
-export type FieldType = (typeof FIELD_TYPES)[number];
+export const FieldType = {
+  string: 'string',
+  date: 'date',
+  money: 'money',
+  number: 'number',
+  percent: 'percent',
+} as const;
+export type FieldType = (typeof FieldType)[keyof typeof FieldType];
 
 export interface FieldDefinition {
   key: string;

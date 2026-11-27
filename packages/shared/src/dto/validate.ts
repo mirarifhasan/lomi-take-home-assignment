@@ -10,6 +10,11 @@ export function flattenValidationErrors(errors: ValidationError[], parent = ''):
   });
 }
 
+/** class-validator errors for a plain object against a DTO class (unknown keys are errors). */
+export function validateObject<T extends object>(cls: ClassConstructor<T>, plain: unknown): ValidationError[] {
+  return validateSync(plainToInstance(cls, plain), { whitelist: true, forbidNonWhitelisted: true });
+}
+
 /**
  * Validate an untrusted plain object (e.g. a BullMQ job payload) against a DTO class.
  * Outside HTTP there is no ValidationPipe, so the worker calls this directly.

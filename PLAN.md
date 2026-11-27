@@ -1,7 +1,16 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v6** — M0 + M1 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v7** — M0, M1, M2 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M2 (implementation findings)
+- The pure domain code (`apps/api/src/domain/`) is built and tested: `NormalizedText` (with an offset map), `validateCandidates`, `isGrounded`, `sameFieldValue`, `decideCarryOver`. There's no Nest/Prisma/IO, so it can be tested in milliseconds.
+- **"Verbatim" also folds typographic quotes and dashes** (’ → ', “ → ", – — → -). Models routinely emit ASCII for these, and a false "hallucination" gap would cost reviewer time.
+- A quote must be at least 3 normalized characters.
+- **The test texts are produced by the worker's actual parser** (`unpdf` 2.2.3, pages merged) and stored in `apps/api/test/fixtures/parsed/`. M4 must pin the same version.
+- `@lomi/shared/dto` loads `reflect-metadata` itself, because class-transformer's `@Type()` needs it at decoration time.
+- **Gaps across versions: the conservative default is kept** (always re-pending), because the open question wasn't answered.
+- **Enums use the const-object pattern** (`export const GapReason = {…} as const` plus a same-named union type), which is the shape Prisma generates. It's used as `GapReason.not_found` and `@IsEnum(GapReason)`. A TS `enum` was rejected because it's nominal: Prisma rows and JSON literals wouldn't be assignable without casts (verified).
 
 ### Changes in M1 (implementation findings)
 - **Partial indexes live in `schema.prisma`**, via Prisma 7's `partialIndexes` preview feature, so `migrate dev` doesn't report drift. The reconciler's index predicate is `deleted_at IS NULL`. Postgres rewrites `status IN (...)` to `= ANY(ARRAY[...])`, which Prisma would report as drift forever.
@@ -519,7 +528,7 @@ else accept: evidence_text = text.slice(start, end)
 
 **Verbatim:**
 
-- NFKC, every whitespace run (including `\n` and NBSP) becomes one space, trimmed. Case and punctuation are preserved.
+- Every whitespace run (including `\n` and NBSP) becomes one space, trimmed; NFKC per code point; typographic quotes and dashes folded to ASCII (’ → ', “ → ", – — → -). Case, digits and wording are preserved. A quote must be at least 3 normalized characters.
 - A normalized-index → raw-offset map gives exact highlight offsets in `parsed.txt`.
 - Line-break hyphenation is not handled (known limitation).
 
@@ -742,7 +751,12 @@ Kept now:
 
 Added with the features they protect (still small):
 
-- **M2, `domain/` unit:** invoice v1 → v2 fixture texts give **exactly {due_date, total_amount} pending**. A hallucinated quote becomes a gap; a quote spanning a newline is accepted.
+- **M2 ✅, `domain/` unit (5 tests, each checked by deliberately breaking the logic and confirming the test fails):**
+  - invoice v1 → v2 gives **exactly {due_date, total_amount} pending**; a correction carries over with its root review;
+  - a relabelled line with the same value → pending (evidence changed);
+  - the repeated-date trap → pending;
+  - a hallucinated quote, an unsupported value, an omitted field and a not-found field each become a gap;
+  - a quote spanning a newline is accepted, with exact raw offsets.
 - **M3, API e2e:** replayed `/complete` → still 5 values. Obliterating the queues (≈ FLUSHALL) → reconciler re-dispatches. A late callback on a superseded version → 409.
 
 Deferred (listed in the README as next steps): the full grounding matrix per type, worker unit tests, a real-LLM eval script.
@@ -755,7 +769,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 |---|---|---|
 | M0 ✅ | Monorepo, turbo, compose, Nest (interceptor + filter + health) / worker (2 queue consumers) / Vite skeletons | 2h |
 | M1 ✅ | Prisma schema (partial indexes, CHECKs), PrismaService, storage, seed | 2h |
-| M2 | `domain/`: locator, grounding, carry-over + unit tests | 4h |
+| M2 ✅ | `domain/`: locator, grounding, carry-over + unit tests | 4h |
 | M3 | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
 | M4 | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
 | M5 | Public endpoints + review flow | 2h |
