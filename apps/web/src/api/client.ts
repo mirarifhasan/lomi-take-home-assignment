@@ -13,7 +13,12 @@ export class ApiRequestError extends Error {
 
 /** fetch against /api, unwrapping the team envelope: resolves to `data`, throws ApiRequestError. */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, init);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiRequestError(0, ['The API is unreachable']);
+  }
   const body: unknown = await res.json().catch(() => null);
 
   if (!res.ok || isApiError(body)) {
@@ -21,4 +26,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiRequestError(res.status, errors);
   }
   return (body as ApiSuccess<T>).data;
+}
+
+export function postJson<T>(path: string, body: unknown): Promise<T> {
+  return api<T>(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+/** Multipart POST (uploads). The browser sets the multipart boundary itself. */
+export function postForm<T>(path: string, form: FormData): Promise<T> {
+  return api<T>(path, { method: 'POST', body: form });
+}
+
+/** URL of a version's original PDF (streamed, not enveloped). */
+export function pdfUrl(documentId: string, versionNo: number): string {
+  return `/api/documents/${encodeURIComponent(documentId)}/versions/${versionNo}/file`;
 }

@@ -103,7 +103,7 @@ export class ReviewsService {
       throw new UnprocessableEntityException('value is required to correct a field');
     }
     const errors = fieldValueErrors(type, dto.value);
-    if (errors.length) throw new UnprocessableEntityException(errors.map((e) => `value ${e}`));
+    if (errors.length) throw new UnprocessableEntityException(errors.map((e) => `The value ${e}`));
     if (type === FieldType.money) {
       const money = dto.value as { amount: string; currency?: string | null };
       return { amount: money.amount, currency: money.currency ?? null };

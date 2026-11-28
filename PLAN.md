@@ -1,7 +1,30 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v10** — M0–M5 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v11** — M0–M6 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M6 (implementation findings)
+- **Web layout:**
+  - `api/` holds the envelope client and TanStack Query hooks.
+  - `lib/` holds a hash router (two pages, so no router package), formatting, and highlight segmentation.
+  - `components/` holds the toast, badge, progress bar, upload dialog, and `review/` (value card, correction form, document text).
+  - `pages/` holds the list and detail pages.
+  - The styles come from the approved static mockup.
+- **Polling** (1.5 s) runs only while a visible document is queued or extracting. Reviews invalidate the document's query prefix, which also refreshes its version queries.
+- **Detail page:**
+  - It shows the active version by default, and `#/documents/:id/v/:n` opens any extracted version **read-only**.
+  - Order: changed values first, then other pending values, then gaps, then done (collapsed; carried over labelled with ↺).
+  - The document panel has a Text tab (parsed text with every quote highlighted at the API's offsets; the selected one scrolls into view) and a PDF tab (`iframe` on the streamed file).
+  - Banners: a newer version extracting ("reviews made now carry over"), a newer version failed (with Retry), or viewing an old version.
+- **Review card:** approve / correct, or confirm / fill for a gap. Reviewed values can be changed again. A 422 shows inline, and a 409 shows a toast and refetches. A correction shows "model said: …", because the model's value is never overwritten.
+- **API message fix:** `fieldValueErrors` now returns predicates such as "has an invalid amount (must be …)", which read after "The value …" in the review API and "Extracted value …" in `gap_detail`. Before, the message read "value amount: amount must be …".
+- **Tests:** 4 lean unit tests on highlight segmentation (exact offsets; overlapping and out-of-range spans dropped without corrupting the text), routes and value formatting.
+- **Checked in a real browser** (headless Chrome driven over the DevTools protocol, against the live stack with Claude):
+  - approve moves a card to done;
+  - an invalid money correction shows the 422 inline;
+  - filling the market report's income gap works;
+  - a review made elsewhere, then clicking Approve, gives the stale 409 toast;
+  - uploading through the dialog navigates to the document, shows "Extracting v1 — reading the PDF…", and polling reaches `extracted` (6 fields, 1 gap).
 
 ### Changes in M5 (implementation findings)
 - **Modules:**
@@ -853,7 +876,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | M3 ✅ | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
 | M4 ✅ | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
 | M5 ✅ | Public endpoints + review flow | 2h |
-| M6 | UI: list, detail, review, upload, polling, highlight | 5h |
+| M6 ✅ | UI: list, detail, review, upload, polling, highlight | 5h |
 | M7 | README, kill/FLUSHALL demo, video | 2h |
 
 **Cuts, in order:** deploy → attempts debug endpoint → text highlighting → worker unit tests (keep API e2e). §5–§7 guarantees are never cut.

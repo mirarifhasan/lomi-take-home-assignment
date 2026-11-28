@@ -1,21 +1,22 @@
-import { IsOptional, Matches, isNumber, isString } from 'class-validator';
+import { IsOptional, Matches, type ValidationError, isNumber, isString } from 'class-validator';
 import type { FieldType, MoneyValue, PercentValue } from '../fields.js';
-import { flattenValidationErrors, validateObject } from './validate.js';
+import { validateObject } from './validate.js';
 
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 const DECIMAL_MESSAGE = 'must be a decimal string, e.g. "5230.29"';
+const PERCENT_MESSAGE = 'percentage points as a decimal string, e.g. "4.2"';
 
 export class MoneyValueDto implements MoneyValue {
-  @Matches(DECIMAL, { message: `amount ${DECIMAL_MESSAGE}` })
+  @Matches(DECIMAL, { message: DECIMAL_MESSAGE })
   amount: string;
 
   @IsOptional()
-  @Matches(/^[A-Z]{3}$/, { message: 'currency must be an ISO-4217 code, e.g. "USD"' })
+  @Matches(/^[A-Z]{3}$/, { message: 'must be an ISO-4217 code, e.g. "USD"' })
   currency: string | null;
 }
 
 export class PercentValueDto implements PercentValue {
-  @Matches(DECIMAL, { message: `value ${DECIMAL_MESSAGE} (percentage points)` })
+  @Matches(DECIMAL, { message: PERCENT_MESSAGE })
   value: string;
 }
 
@@ -29,6 +30,8 @@ function isCalendarDate(value: string): boolean {
 /**
  * Errors for a normalized field value of the given type ([] = valid). Used for extracted values
  * (invalid => gap `invalid_format`) and, in the review API, for reviewer corrections.
+ * Each message is a predicate that reads after a subject: "value must be a real date",
+ * "Extracted value has an invalid amount (must be a decimal string, e.g. "5230.29")".
  */
 export function fieldValueErrors(type: FieldType, value: unknown): string[] {
   switch (type) {
@@ -41,11 +44,19 @@ export function fieldValueErrors(type: FieldType, value: unknown): string[] {
     case 'money': {
       if (typeof value !== 'object' || value === null) return ['must be { amount, currency }'];
       const money = { currency: null, ...(value as object) };
-      return flattenValidationErrors(validateObject(MoneyValueDto, money));
+      return partErrors(validateObject(MoneyValueDto, money));
     }
     case 'percent':
       if (typeof value !== 'object' || value === null) return ['must be { value }'];
-      return flattenValidationErrors(validateObject(PercentValueDto, value));
+      return partErrors(validateObject(PercentValueDto, value));
   }
 }
 
+/** "has an invalid amount (must be …)" per failed part of a money / percent value. */
+function partErrors(errors: ValidationError[]): string[] {
+  return errors.flatMap((e) =>
+    Object.entries(e.constraints ?? {}).map(([constraint, message]) =>
+      constraint === 'whitelistValidation' ? `has an unexpected part "${e.property}"` : `has an invalid ${e.property} (${message})`,
+    ),
+  );
+}
