@@ -11,7 +11,9 @@ export class ApiRequestError extends Error {
   }
 }
 
-/** fetch against /api, unwrapping the team envelope: resolves to `data`, throws ApiRequestError. */
+/**
+ * fetch against /api (the dev/preview proxy strips it). Paths carry their own API version
+ * (`/v1/documents`), since endpoints are versioned independently. Unwraps the team envelope: resolves to `data`, throws ApiRequestError. */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -39,5 +41,5 @@ export function postForm<T>(path: string, form: FormData): Promise<T> {
 
 /** URL of a version's original PDF (streamed, not enveloped). */
 export function pdfUrl(documentId: string, versionNo: number): string {
-  return `/api/documents/${encodeURIComponent(documentId)}/versions/${versionNo}/file`;
+  return `/api/v1/documents/${encodeURIComponent(documentId)}/versions/${versionNo}/file`;
 }

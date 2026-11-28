@@ -1,7 +1,7 @@
 import type { LlmCandidate } from './values.js';
 
 /**
- * Worker -> API internal callbacks: POST /internal/attempts/:id/{start,complete/parse,complete/llm,fail}.
+ * Worker -> API internal callbacks: POST /v1/internal/attempts/:id/{start,complete/parse,complete/llm,fail}.
  * Every callback is fenced by the attempt's status: a 409 means "stop — this attempt is no longer
  * current" (superseded, cancelled, already finished). Runtime validation: `@lomi/shared/dto`.
  */

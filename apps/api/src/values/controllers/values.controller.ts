@@ -3,7 +3,7 @@ import type { HandlerResult, ReviewHistoryEntry, ValueView } from '@lomi/shared'
 import { ReviewValueDto } from '../dto/review-value.dto.js';
 import { ReviewsService } from '../services/reviews.service.js';
 
-@Controller('values')
+@Controller({ path: 'values', version: '1' })
 export class ValuesController {
   constructor(private readonly reviews: ReviewsService) {}
 

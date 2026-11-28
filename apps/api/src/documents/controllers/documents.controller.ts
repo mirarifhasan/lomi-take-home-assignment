@@ -31,7 +31,7 @@ import { DocumentsQueryService } from '../services/documents-query.service.js';
 import { DocumentsService } from '../services/documents.service.js';
 import type { UploadedPdf } from '../types/documents.types.js';
 
-@Controller('documents')
+@Controller({ path: 'documents', version: '1' })
 export class DocumentsController {
   constructor(
     private readonly documents: DocumentsService,

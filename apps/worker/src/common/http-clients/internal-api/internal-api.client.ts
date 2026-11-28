@@ -14,11 +14,11 @@ import {
 } from '@lomi/shared';
 import type { EnvironmentVariables } from '../../../config/env.validation.js';
 import { StageError, StaleAttemptError } from '../../errors/stage.errors.js';
-import { CALLBACK_RETRY_DELAYS_MS, CALLBACK_TIMEOUT_MS } from './internal-api.constants.js';
+import { CALLBACK_RETRY_DELAYS_MS, CALLBACK_TIMEOUT_MS, INTERNAL_ATTEMPTS_PATH } from './internal-api.constants.js';
 import type { CallbackOutcome } from './internal-api.types.js';
 
 /**
- * Transport for the API's internal callbacks (worker -> API) (POST /internal/attempts/:id/...). Every endpoint is
+ * Transport for the API's internal callbacks (worker -> API) (POST /v1/internal/attempts/:id/...). Every endpoint is
  * idempotent, so a call whose response was lost is simply sent again.
  *   2xx       -> data
  *   409 / 404 -> StaleAttemptError (stop, change nothing)
@@ -53,7 +53,7 @@ export class InternalApiClient {
   }
 
   private async post<T>(attemptId: string, action: string, body: object): Promise<T> {
-    const url = `${this.baseUrl}/internal/attempts/${attemptId}/${action}`;
+    const url = `${this.baseUrl}${INTERNAL_ATTEMPTS_PATH}/${attemptId}/${action}`;
     for (let i = 0; ; i++) {
       const outcome = await this.send(url, body);
       if (outcome.kind === 'ok') return outcome.data as T;

@@ -1,5 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { VersioningType } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AttemptStage, INTERNAL_TOKEN_HEADER } from '@lomi/shared';
@@ -14,6 +15,7 @@ export async function createTestApp(): Promise<NestExpressApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   // Global pipe/interceptor/filter come from AppModule (APP_* providers), same as production.
   const app = moduleRef.createNestApplication<NestExpressApplication>();
+  app.enableVersioning({ type: VersioningType.URI }); // as in main.ts
   await app.init();
   return app;
 }
@@ -53,7 +55,7 @@ export async function createQueuedVersion(app: NestExpressApplication, documentI
 /** Plays the worker: POST to an internal callback with the shared token. */
 export function callback(app: NestExpressApplication, path: string, body: object) {
   return request(app.getHttpServer())
-    .post(`/internal/attempts/${path}`)
+    .post(`/v1/internal/attempts/${path}`)
     .set(INTERNAL_TOKEN_HEADER, E2E_ENV.INTERNAL_TOKEN)
     .send(body);
 }

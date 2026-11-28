@@ -18,7 +18,7 @@ docker compose up --build
 | What | Where |
 |---|---|
 | Review UI | http://localhost:5173 |
-| API | http://localhost:3001 (`GET /health`) |
+| API | http://localhost:3001/v1 (versioned; `GET /health` also works unversioned) |
 | Postgres / Redis (host) | `localhost:5442` (`lomi`/`lomi`) / `localhost:6389`. Non-default ports, overridable with `POSTGRES_HOST_PORT` / `REDIS_HOST_PORT` |
 
 ### What to click first
@@ -102,7 +102,7 @@ documents 1──* document_versions 1──* extraction_attempts      (one row 
 
 ```
 POST /documents ─► API: write PDF → TX(document, version, parse attempt) → enqueue parse  → 202 (no LLM wait)
-parse queue  ─► worker: PDF → unpdf → parsed.txt (atomic write) → POST /internal/attempts/:id/complete/parse
+parse queue  ─► worker: PDF → unpdf → parsed.txt (atomic write) → POST /v1/internal/attempts/:id/complete/parse
                 API: TX(record text checkpoint, create llm attempt) → enqueue llm
 llm queue    ─► worker: parsed.txt → Claude (structured output) → POST …/complete/llm
                 API: ONE finalize TX: fence → validate evidence → carry-over → write values → version extracted
@@ -202,7 +202,7 @@ otherwise                                 → pending, "changed"
 | Gaps across versions | Always back to pending | There's no evidence to compare. Carrying over a confirmed-absent gap is a possible refinement (§9) |
 | Identical re-upload | Returns the existing version (200), creates nothing | Byte-identical (sha256) to the current version |
 
-**API surface:**
+**API surface**, all under **`/v1`**. This is NestJS URI versioning **per endpoint**: each controller declares its version (`@Controller({ path, version: '1' })`), and a single route can move to v2 with `@Version('2')` while the rest stay on v1. Clients name the version in every call (`/v1/documents`). Only `/health` is also served unversioned, for container health checks:
 - `POST /documents`, `POST /documents/:id/versions`, `POST /documents/:id/retry`
 - `GET /documents`, `/documents/:id`, `/documents/:id/progress`, `/documents/:id/versions/:n` (with its text), `/documents/:id/versions/:n/file`, `/documents/:id/attempts`
 - `POST /values/:id/review`, `GET /values/:id/reviews`, `GET /document-types`

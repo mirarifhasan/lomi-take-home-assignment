@@ -3,6 +3,12 @@
 > Status: **v12** — M0–M7 done (the video is recorded by the author). Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
 
+### Changes after M7: API versioning
+- **NestJS URI versioning, per endpoint:** `app.enableVersioning({ type: VersioningType.URI })` with **no global default**. Each controller declares its version (`@Controller({ path: 'documents', version: '1' })`), the internal callbacks included (worker and API deploys can skew), and a single route can later move ahead with `@Version('2')`.
+- **Clients name the version in each path** (`/v1/documents`; the worker uses `INTERNAL_ATTEMPTS_PATH = '/v1/internal/attempts'`). A single client-wide prefix was rejected, because different endpoints may sit on different versions.
+- `/health` is `version: [VERSION_NEUTRAL, '1']`: unversioned for the compose health check and probes, `/v1/health` for clients.
+- The e2e test app enables the same versioning, because it's app-level, not a provider. A test asserts that the unversioned `/document-types` is a 404.
+
 ### Changes in M6 (implementation findings)
 - **Web layout:**
   - `api/` holds the envelope client and TanStack Query hooks.

@@ -1,9 +1,10 @@
-import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res, VERSION_NEUTRAL } from '@nestjs/common';
 import type { HandlerResult, HealthData } from '@lomi/shared';
 import type { Response } from 'express';
 import { HealthService } from './health.service.js';
 
-@Controller('health')
+/** /v1/health for API clients, and unversioned /health for container health checks and probes. */
+@Controller({ path: 'health', version: [VERSION_NEUTRAL, '1'] })
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 

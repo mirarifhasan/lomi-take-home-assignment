@@ -26,7 +26,7 @@ export const keys = {
 export function useDocuments() {
   return useQuery({
     queryKey: keys.documents,
-    queryFn: () => api<DocumentSummary[]>('/documents'),
+    queryFn: () => api<DocumentSummary[]>('/v1/documents'),
     refetchInterval: (query) => (query.state.data?.some((d) => inFlight(d.current_version.status)) ? POLL_MS : false),
   });
 }
@@ -34,7 +34,7 @@ export function useDocuments() {
 export function useDocument(id: string) {
   return useQuery({
     queryKey: keys.document(id),
-    queryFn: () => api<DocumentDetail>(`/documents/${encodeURIComponent(id)}`),
+    queryFn: () => api<DocumentDetail>(`/v1/documents/${encodeURIComponent(id)}`),
     refetchInterval: (query) => (query.state.data && inFlight(query.state.data.current_version.status) ? POLL_MS : false),
   });
 }
@@ -43,7 +43,7 @@ export function useDocument(id: string) {
 export function useVersion(id: string, versionNo: number | null) {
   return useQuery({
     queryKey: keys.version(id, versionNo ?? 0),
-    queryFn: () => api<VersionDetail>(`/documents/${encodeURIComponent(id)}/versions/${versionNo}`),
+    queryFn: () => api<VersionDetail>(`/v1/documents/${encodeURIComponent(id)}/versions/${versionNo}`),
     enabled: versionNo !== null,
     placeholderData: (previous) => (previous?.version_no === versionNo ? previous : undefined),
   });
@@ -52,7 +52,7 @@ export function useVersion(id: string, versionNo: number | null) {
 export function useHealth() {
   return useQuery({
     queryKey: keys.health,
-    queryFn: () => api<HealthData>('/health'),
+    queryFn: () => api<HealthData>('/v1/health'),
     refetchInterval: 10_000,
     retry: false,
   });
@@ -62,7 +62,7 @@ export function useReview(documentId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ valueId, body }: { valueId: string; body: ReviewValueBody }) =>
-      postJson<ValueView>(`/values/${valueId}/review`, body),
+      postJson<ValueView>(`/v1/values/${valueId}/review`, body),
     // Success or conflict: the server has newer truth either way.
     onSettled: () => client.invalidateQueries({ queryKey: keys.document(documentId) }),
   });
@@ -71,7 +71,7 @@ export function useReview(documentId: string) {
 export function useRetry() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (documentId: string) => postJson<RetryResult>(`/documents/${encodeURIComponent(documentId)}/retry`, {}),
+    mutationFn: (documentId: string) => postJson<RetryResult>(`/v1/documents/${encodeURIComponent(documentId)}/retry`, {}),
     onSettled: () => client.invalidateQueries({ queryKey: keys.documents }),
   });
 }
@@ -89,10 +89,10 @@ export function useUpload() {
         form.set('type', input.type);
         if (input.title.trim()) form.set('title', input.title.trim());
         form.set('file', input.file);
-        return postForm<UploadResult>('/documents', form);
+        return postForm<UploadResult>('/v1/documents', form);
       }
       form.set('file', input.file);
-      return postForm<UploadResult>(`/documents/${encodeURIComponent(input.documentId)}/versions`, form);
+      return postForm<UploadResult>(`/v1/documents/${encodeURIComponent(input.documentId)}/versions`, form);
     },
     onSuccess: () => client.invalidateQueries({ queryKey: keys.documents }),
   });

@@ -14,7 +14,7 @@ import { FinalizeService } from '../services/finalize.service.js';
  * Worker -> API callbacks (not exposed through the web proxy). All idempotent and fenced:
  * 409 = "this attempt is no longer current — stop and change nothing".
  */
-@Controller('internal/attempts')
+@Controller({ path: 'internal/attempts', version: '1' })
 @UseGuards(InternalTokenGuard)
 export class InternalAttemptsController {
   constructor(

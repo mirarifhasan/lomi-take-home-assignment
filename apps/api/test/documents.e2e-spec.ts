@@ -40,11 +40,11 @@ describe('public document API (e2e: upload -> extract -> review -> re-extract)',
   beforeEach(() => resetState(app));
   afterAll(() => app?.close());
 
-  const upload = (name: string) => http().post('/documents').field('type', 'invoice').attach('file', pdf(name), `${name}.pdf`);
+  const upload = (name: string) => http().post(`/v1/documents`).field('type', 'invoice').attach('file', pdf(name), `${name}.pdf`);
   const uploadVersion = (documentId: string, name: string) =>
-    http().post(`/documents/${documentId}/versions`).attach('file', pdf(name), `${name}.pdf`);
+    http().post(`/v1/documents/${documentId}/versions`).attach('file', pdf(name), `${name}.pdf`);
   const detail = async (documentId: string): Promise<DocumentDetail> =>
-    (await http().get(`/documents/${documentId}`).expect(200)).body.data;
+    (await http().get(`/v1/documents/${documentId}`).expect(200)).body.data;
   const byField = (values: ValueView[]) => Object.fromEntries(values.map((v) => [v.field_key, v]));
 
   /** Plays the worker for a version's queued parse attempt: parse (fixture text) then llm (candidates). */
@@ -73,24 +73,24 @@ describe('public document API (e2e: upload -> extract -> review -> re-extract)',
     // Review v1: approve four fields, correct one (the reviewer prefers the legal name's casing).
     const v1 = byField((await detail(documentId)).values);
     for (const key of ['invoice_number', 'issue_date', 'due_date', 'total_amount']) {
-      await http().post(`/values/${v1[key]!.id}/review`).send({ action: 'approve', expected_review_id: null }).expect(201);
+      await http().post(`/v1/values/${v1[key]!.id}/review`).send({ action: 'approve', expected_review_id: null }).expect(201);
     }
     const corrected = await http()
-      .post(`/values/${v1.vendor_name!.id}/review`)
+      .post(`/v1/values/${v1.vendor_name!.id}/review`)
       .send({ action: 'correct', value: 'Meridian Office Supplies, LLC', expected_review_id: null })
       .expect(201);
     expect(corrected.body.data).toMatchObject({ review_status: 'corrected', effective_value: 'Meridian Office Supplies, LLC' });
 
     // Review rules: a stale expected_review_id loses (409); a malformed correction is 422.
-    await http().post(`/values/${v1.vendor_name!.id}/review`).send({ action: 'approve', expected_review_id: null }).expect(409);
+    await http().post(`/v1/values/${v1.vendor_name!.id}/review`).send({ action: 'approve', expected_review_id: null }).expect(409);
     const invalid = await http()
-      .post(`/values/${v1.total_amount!.id}/review`)
+      .post(`/v1/values/${v1.total_amount!.id}/review`)
       .send({ action: 'correct', value: { amount: '6,126.45' }, expected_review_id: v1.total_amount!.id })
       .expect(409); // stale review id is checked first
     expect(invalid.body.errors[0]).toMatch(/refresh/);
     const reviewedTotal = (await detail(documentId)).values.find((v) => v.field_key === 'total_amount')!;
     await http()
-      .post(`/values/${reviewedTotal.id}/review`)
+      .post(`/v1/values/${reviewedTotal.id}/review`)
       .send({ action: 'correct', value: { amount: '6,126.45' }, expected_review_id: reviewedTotal.review!.id })
       .expect(422);
 
@@ -117,24 +117,24 @@ describe('public document API (e2e: upload -> extract -> review -> re-extract)',
       effective_value: 'Meridian Office Supplies, LLC',
       review: { action: 'correct', source_type: 'carry_over' },
     });
-    expect((await http().get(`/documents/${documentId}/progress`).expect(200)).body.data).toMatchObject({
+    expect((await http().get(`/v1/documents/${documentId}/progress`).expect(200)).body.data).toMatchObject({
       version_no: 2, total: 5, pending: 2, carried_over: 3, gaps: 0,
     });
 
     // History spans versions; old versions stay queryable but are no longer reviewable.
-    const history = (await http().get(`/values/${v2.vendor_name!.id}/reviews`).expect(200)).body.data;
+    const history = (await http().get(`/v1/values/${v2.vendor_name!.id}/reviews`).expect(200)).body.data;
     expect(history.map((h: { version_no: number; source_type: string }) => [h.version_no, h.source_type])).toEqual([
       [2, 'carry_over'],
       [1, 'human'],
     ]);
-    expect((await http().get(`/documents/${documentId}/versions/1`).expect(200)).body.data.values).toHaveLength(5);
-    await http().post(`/values/${v1.issue_date!.id}/review`).send({ action: 'approve', expected_review_id: v1.issue_date!.id }).expect(409);
+    expect((await http().get(`/v1/documents/${documentId}/versions/1`).expect(200)).body.data.values).toHaveLength(5);
+    await http().post(`/v1/values/${v1.issue_date!.id}/review`).send({ action: 'approve', expected_review_id: v1.issue_date!.id }).expect(409);
   });
 
   it('supersedes an in-flight version on upload, and retries only a failed one', async () => {
     // Upload validation.
-    await http().post('/documents').field('type', 'invoice').attach('file', Buffer.from('hello'), 'x.pdf').expect(400);
-    await http().post('/documents').field('type', 'receipt').attach('file', pdf('invoice-001'), 'a.pdf').expect(400);
+    await http().post(`/v1/documents`).field('type', 'invoice').attach('file', Buffer.from('hello'), 'x.pdf').expect(400);
+    await http().post(`/v1/documents`).field('type', 'receipt').attach('file', pdf('invoice-001'), 'a.pdf').expect(400);
 
     const documentId: string = (await upload('invoice-001').expect(202)).body.data.document_id;
     const v1Parse = await prisma.extractionAttempt.findFirstOrThrow({ where: { document_id: documentId } });
@@ -148,15 +148,15 @@ describe('public document API (e2e: upload -> extract -> review -> re-extract)',
     await callback(app, `${v1Parse.id}/fail`, { error: { code: 'x', message: 'late' }, retryable: true, final: true }).expect(409);
 
     // Retry: only a failed current version.
-    await http().post(`/documents/${documentId}/retry`).expect(409);
+    await http().post(`/v1/documents/${documentId}/retry`).expect(409);
     const v2Parse = await prisma.extractionAttempt.findFirstOrThrow({ where: { version_id: versions[1]!.id } });
     await callback(app, `${v2Parse.id}/start`, { try: 1 }).expect(200);
     await callback(app, `${v2Parse.id}/fail`, { error: { code: 'pdf_unreadable', message: 'boom' }, retryable: false, final: true }).expect(200);
 
     const failed = await detail(documentId);
     expect(failed.current_version).toMatchObject({ version_no: 2, status: 'failed', error: { code: 'pdf_unreadable' } });
-    const retried = await http().post(`/documents/${documentId}/retry`).expect(202);
+    const retried = await http().post(`/v1/documents/${documentId}/retry`).expect(202);
     expect(retried.body.data).toMatchObject({ version_no: 2, version_status: 'queued', stage: 'parse' });
-    await http().post(`/documents/${documentId}/retry`).expect(409); // double click
+    await http().post(`/v1/documents/${documentId}/retry`).expect(409); // double click
   });
 });
