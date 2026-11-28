@@ -1,6 +1,6 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v11** — M0–M6 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **v12** — M0–M7 done (the video is recorded by the author). Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
 
 ### Changes in M6 (implementation findings)
@@ -877,7 +877,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | M4 ✅ | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
 | M5 ✅ | Public endpoints + review flow | 2h |
 | M6 ✅ | UI: list, detail, review, upload, polling, highlight | 5h |
-| M7 | README, kill/FLUSHALL demo, video | 2h |
+| M7 ✅ | README, kill/FLUSHALL demo (run live; results in README §5), video (author) | 2h |
 
 **Cuts, in order:** deploy → attempts debug endpoint → text highlighting → worker unit tests (keep API e2e). §5–§7 guarantees are never cut.
 
