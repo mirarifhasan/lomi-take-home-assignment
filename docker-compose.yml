@@ -109,7 +109,7 @@ services:
     init: true
     environment:
       API_PROXY_TARGET: http://api:3001
-    ports: ['80:5173']
+    ports: ['${WEB_HOST_PORT:-5173}:5173'] # a server sets WEB_HOST_PORT=80 in .env
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped

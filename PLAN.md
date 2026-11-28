@@ -839,7 +839,7 @@ Current version = latest uploaded. Active version = latest extracted (shown and 
 | `api` | `node dist/main.js` | :3001. `./storage` bind mount. Boot reconciler + every 15 s |
 | `seed` | `node dist/seed/main.js`, then exits | **Opt-in** (`profiles: [seed]`): `docker compose run --rm seed`. Copies fixture v1 PDFs and inserts version + attempt as `queued` **without enqueueing**; the reconciler dispatches them. Idempotent |
 | `worker` | `node dist/main.js` | Same `./storage` bind mount (writes only `parsed.txt`). Env: `API_INTERNAL_URL`, `INTERNAL_TOKEN`, `ANTHROPIC_API_KEY` |
-| `web` | `vite preview` of the built app | Host **:80** → 5173, proxies `/api` → api |
+| `web` | `vite preview` of the built app | Host port `WEB_HOST_PORT` (default 5173; `80` on a server) → 5173, proxies `/api` → api |
 
 Containers run their process directly with `init: true`. `pnpm start` would swallow SIGTERM and skip the graceful shutdown (verified).
 

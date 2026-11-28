@@ -16,7 +16,7 @@ docker compose run --rm seed      # optional: v1 of the 3 fixture PDFs (re-runni
 
 | What | Where |
 |---|---|
-| Review UI | http://localhost (port 80) |
+| Review UI | http://localhost:5173 |
 | API | http://localhost:3001/v1 |
 | Postgres / Redis | `localhost:5442` (`lomi`/`lomi`) / `localhost:6389` |
 
@@ -26,7 +26,7 @@ flowchart LR
     M["migrate<br/>one-off, every up"]
     A["api"]
     W["worker"]
-    UI["web :80"]
+    UI["web"]
     S["seed<br/>opt-in, one-off"]
     PG --> M --> A
     A --> W
@@ -59,7 +59,7 @@ pnpm db:seed                      # optional; runs the API's compiled seed, so s
 pnpm check                        # lint → typecheck → test → build;  pnpm test:e2e for API e2e
 ```
 
-**Images and a server:** the Dockerfile is multi-stage, so each image holds only `dist/` and production dependencies. Prebuilt linux/amd64 images are on Docker Hub as `mirarifhasan/lomi-demo:{api,worker,web}`. On any x86 box with Docker (e.g. a 1 GB AWS Lightsail instance), copy `docker-compose.yml` and a `.env` with `ANTHROPIC_API_KEY`, then:
+**Images and a server:** the Dockerfile is multi-stage, so each image holds only `dist/` and production dependencies. Prebuilt linux/amd64 images are on Docker Hub as `mirarifhasan/lomi-demo:{api,worker,web}`. On any x86 box with Docker (e.g. a 1 GB AWS Lightsail instance), copy `docker-compose.yml` and a `.env` with `ANTHROPIC_API_KEY` and `WEB_HOST_PORT=80` (serves the UI at `http://<server-ip>`), then:
 
 ```sh
 docker compose pull && docker compose up -d --no-build && docker compose run --rm seed
