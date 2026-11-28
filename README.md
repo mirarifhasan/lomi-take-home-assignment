@@ -9,19 +9,37 @@
 ## 1. Run it, and what to click first
 
 ```sh
-cp .env.example .env        # set ANTHROPIC_API_KEY  (or LLM_PROVIDER=fake to run offline)
-docker compose up --build
+cp .env.example .env              # set ANTHROPIC_API_KEY  (or LLM_PROVIDER=fake to run offline)
+docker compose up -d --build      # migrate runs first, then api, worker, web
+docker compose run --rm seed      # optional: v1 of the 3 fixture PDFs (re-running is a no-op)
 ```
 
 | What | Where |
 |---|---|
-| Review UI | http://localhost:5173 |
+| Review UI | http://localhost (port 80) |
 | API | http://localhost:3001/v1 |
 | Postgres / Redis | `localhost:5442` (`lomi`/`lomi`) / `localhost:6389` |
 
-Boot runs the migrations and seeds the 3 fixture PDFs, and extraction starts on its own.
+```mermaid
+flowchart LR
+    PG[("postgres")]
+    M["migrate<br/>one-off, every up"]
+    A["api"]
+    W["worker"]
+    UI["web :80"]
+    S["seed<br/>opt-in, one-off"]
+    PG --> M --> A
+    A --> W
+    A --> UI
+    S -.->|"queued rows"| PG
+    A -.->|"reconciler dispatches them within 15 s"| PG
+```
 
-**Click in this order:**
+- **`migrate`** applies pending migrations on every `up`, then exits; the API starts only after it succeeds.
+- **`seed`** is opt-in. It writes the 3 documents as `queued`, and the API's reconciler dispatches them within 15 s, with no restart.
+- To start over from an empty database: `docker compose down -v`.
+
+**Click in this order (after `seed`):**
 
 1. **Document list:** the 3 documents go `queued → extracting → extracted` in a few seconds.
 2. **Market report:** `median_household_income` is a **gap with a reason**, not a guess. Click a value to highlight its quote in the text.
@@ -31,7 +49,23 @@ Boot runs the migrations and seeds the 3 fixture PDFs, and extraction starts on 
 
 **No API key?** The LLM stage fails visibly as `llm_not_configured`. Add the key, run `docker compose up -d worker`, and click **Retry**. The retry resumes at the LLM stage without re-parsing.
 
-**Dev loop:** `docker compose up -d postgres redis` · `pnpm install && pnpm dev` · `pnpm check` (lint → typecheck → test → build) · `pnpm test:e2e`
+**Dev loop (no app containers):**
+
+```sh
+docker compose up -d postgres redis
+pnpm install && pnpm db:migrate
+pnpm dev                          # UI on http://localhost:5173
+pnpm db:seed                      # optional; runs the API's compiled seed, so start `pnpm dev` first
+pnpm check                        # lint → typecheck → test → build;  pnpm test:e2e for API e2e
+```
+
+**Images and a server:** the Dockerfile is multi-stage, so each image holds only `dist/` and production dependencies. Prebuilt linux/amd64 images are on Docker Hub as `mirarifhasan/lomi-demo:{api,worker,web}`. On any x86 box with Docker (e.g. a 1 GB AWS Lightsail instance), copy `docker-compose.yml` and a `.env` with `ANTHROPIC_API_KEY`, then:
+
+```sh
+docker compose pull && docker compose up -d --no-build && docker compose run --rm seed
+```
+
+The UI has no login, so give that box its own API key with a spend limit. On an ARM Mac, keep using `up --build`, which builds native images under the same names. Don't `docker compose push` from it: that would replace the amd64 images.
 
 ---
 
@@ -75,7 +109,7 @@ apps/
 │       └── common/http-clients/internal-api/   callbacks to the API
 └── web/                 Vite + React: pages/, components/review/, api/, lib/
 packages/shared/         the contract: field registry, DTOs, job payloads, API types
-fixtures/                the brief's PDFs + expected fields (seeded on boot)
+fixtures/                the brief's PDFs + expected fields (loaded by `seed`)
 storage/                 runtime files: documents/<id>/v<n>/{original.pdf, parsed.txt}
 ```
 
@@ -83,7 +117,7 @@ storage/                 runtime files: documents/<id>/v<n>/{original.pdf, parse
 - **One owner of state.** Only the API touches Postgres. The worker doesn't even have Prisma installed, so this is enforced by `package.json`, not by convention.
 - **`shared` is only the contract.** The worker validates jobs with the same DTOs the API used to build them, and the UI uses the API's response types.
 - **Apps never import each other** (enforced by an oxlint rule).
-- **Turborepo** caches `lint`, `typecheck`, `test` and `build`, and `turbo prune` builds each app's Docker context.
+- **Turborepo** caches `lint`, `typecheck`, `test` and `build`. In Docker, `turbo prune` builds each app's context, and `pnpm deploy --prod` ships only `dist/` and production deps (api 182 MB, worker 88 MB, web 104 MB compressed, down from 315 / 189 / 179).
 
 ---
 
@@ -183,7 +217,7 @@ flowchart TD
 | `kill worker` (SIGKILL) | Stalled detection redelivered the job. Extracted after about 60 s |
 | v2 uploaded mid-extraction | v1 becomes `superseded`, and its late callback gets 409 |
 | Same callback twice | Same result, still 5 values |
-| Fresh clone + `compose up` | All 3 documents extracted about 6 s after boot |
+| Fresh clone + `compose up` + `run --rm seed` | All 3 documents extracted about 6 s after the seed (re-checked with the fake LLM after `migrate`/`seed` became their own services) |
 
 ---
 
@@ -225,7 +259,7 @@ The baseline is picked at finalize time, so a review made while v2 is still extr
 
 | Cut for time | Next |
 |---|---|
-| Deploy (runs locally only) | Carry over *confirmed* gaps when the new run also finds nothing |
+| Hosting beyond one box: no domain, TLS or login | Carry over *confirmed* gaps when the new run also finds nothing |
 | Auth and users | An eval script over the fixtures: accuracy, gap rate, cost per prompt version |
 | List pagination | Faster SIGKILL recovery (tune the lock and stalled interval; about 60 s today) |
 | OCR (scanned PDFs fail as `no_text_layer`) | Keyboard-first review (`a` / `c` / `j` / `k`) |

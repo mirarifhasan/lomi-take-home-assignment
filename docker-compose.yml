@@ -31,11 +31,20 @@ services:
       <<: *fast-healthcheck
       test: ['CMD', 'redis-cli', 'ping']
 
+  # One-off: applies pending Prisma migrations, then exits. Runs on every `up`; the API waits for it.
+  migrate:
+    image: mirarifhasan/lomi-demo:api # same image as api
+    pull_policy: never # never pull on its own: it uses whatever image `api` built or pulled
+    command: ['./node_modules/.bin/prisma', 'migrate', 'deploy']
+    environment:
+      DATABASE_URL: postgresql://lomi:lomi@postgres:5432/lomi
+    depends_on:
+      postgres: { condition: service_healthy }
+
   api:
+    image: mirarifhasan/lomi-demo:api
     build: { context: ., args: { APP: api } }
-    # migrate -> seed (idempotent; writes queued rows only, no enqueue) -> API.
-    # `exec` makes node replace sh, so SIGTERM (via tini) reaches Nest's shutdown hooks.
-    command: ['sh', '-c', './node_modules/.bin/prisma migrate deploy && node dist/seed/main.js && exec node dist/main.js']
+    command: ['node', 'dist/main.js'] # node directly, so SIGTERM (via tini) reaches Nest's shutdown hooks
     init: true
     environment:
       PORT: '3001'
@@ -46,7 +55,7 @@ services:
     volumes: ['./storage:/data/storage'] # bind mount: same files for docker and local `pnpm dev`
     ports: ['3001:3001']
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     healthcheck:
       <<: *fast-healthcheck
@@ -57,7 +66,23 @@ services:
         - "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
     restart: unless-stopped
 
+  # One-off: seeds v1 of the fixture documents, then exits. Opt-in: `docker compose run --rm seed`.
+  # Idempotent (documents that already exist are skipped). Writes `queued` rows only; the API's
+  # reconciler dispatches them within RECONCILE_INTERVAL_MS (15 s).
+  seed:
+    image: mirarifhasan/lomi-demo:api # same image as api
+    pull_policy: never
+    profiles: [seed]
+    command: ['node', 'dist/seed/main.js']
+    environment:
+      DATABASE_URL: postgresql://lomi:lomi@postgres:5432/lomi
+      STORAGE_ROOT: /data/storage
+    volumes: ['./storage:/data/storage']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   worker:
+    image: mirarifhasan/lomi-demo:worker
     build: { context: ., args: { APP: worker } }
     command: ['node', 'dist/main.js'] # node directly (not pnpm) so SIGTERM triggers graceful close
     init: true
@@ -78,11 +103,13 @@ services:
     restart: unless-stopped
 
   web:
+    image: mirarifhasan/lomi-demo:web
     build: { context: ., args: { APP: web } }
+    command: ['./node_modules/.bin/vite', 'preview'] # serves the built dist/ and proxies /api
     init: true
     environment:
       API_PROXY_TARGET: http://api:3001
-    ports: ['5173:5173']
+    ports: ['80:5173']
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped

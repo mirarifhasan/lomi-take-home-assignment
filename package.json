@@ -13,6 +13,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "db:migrate": "pnpm --filter @lomi/api db:migrate",
+    "db:seed": "pnpm --filter @lomi/api db:seed",
     "check": "turbo run lint typecheck test build",
     "format": "prettier --write ."
   },

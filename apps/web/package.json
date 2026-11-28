@@ -14,16 +14,16 @@
   "dependencies": {
     "@lomi/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.4",
+    "@vitejs/plugin-react": "^6.3.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.0",
     "vitest": "^4.1.12"
   }
 }

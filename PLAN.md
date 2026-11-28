@@ -835,13 +835,17 @@ Current version = latest uploaded. Active version = latest extracted (shown and 
 |---|---|---|
 | `postgres` | postgres:16 | volume, healthcheck, host port **5442** (`POSTGRES_HOST_PORT`) |
 | `redis` | redis:7 `--appendonly yes` | healthcheck, host port **6389** (`REDIS_HOST_PORT`) |
-| `api` | `prisma migrate deploy && node dist/seed/main.js && exec node dist/main.js` | :3001. `./storage` bind mount. The seed copies fixture v1 PDFs and inserts version + attempt as `queued` **without enqueueing**; the boot reconciler dispatches them |
+| `migrate` | `prisma migrate deploy`, then exits | One-off, runs on every `up`. The api waits for it (`service_completed_successfully`). Same image as api |
+| `api` | `node dist/main.js` | :3001. `./storage` bind mount. Boot reconciler + every 15 s |
+| `seed` | `node dist/seed/main.js`, then exits | **Opt-in** (`profiles: [seed]`): `docker compose run --rm seed`. Copies fixture v1 PDFs and inserts version + attempt as `queued` **without enqueueing**; the reconciler dispatches them. Idempotent |
 | `worker` | `node dist/main.js` | Same `./storage` bind mount (writes only `parsed.txt`). Env: `API_INTERNAL_URL`, `INTERNAL_TOKEN`, `ANTHROPIC_API_KEY` |
-| `web` | Vite preview of the built app | :5173, proxies `/api` → api |
+| `web` | `vite preview` of the built app | Host **:80** → 5173, proxies `/api` → api |
 
-Containers run `node dist/main.js` directly with `init: true`. `pnpm start` would swallow SIGTERM and skip the graceful shutdown (verified).
+Containers run their process directly with `init: true`. `pnpm start` would swallow SIGTERM and skip the graceful shutdown (verified).
 
-**Without Docker:** `docker compose up -d postgres redis && pnpm i && pnpm dev` (`STORAGE_ROOT=./storage`).
+**Images:** multi-stage Dockerfile (`turbo prune` → build → `pnpm deploy --prod`), so a runtime image holds only `dist/` + production deps. That's why `prisma`/`dotenv` (api, for `migrate`) and `vite`/`@vitejs/plugin-react` (web, for `vite preview`) are `dependencies`. Prebuilt linux/amd64 images: `mirarifhasan/lomi-demo:{api,worker,web}`. `migrate`/`seed` use `pull_policy: never`, so they reuse the api image instead of pulling it themselves.
+
+**Without Docker:** `docker compose up -d postgres redis && pnpm i && pnpm db:migrate && pnpm dev`, then `pnpm db:seed` (`STORAGE_ROOT=./storage`).
 
 `.env.example`: `ANTHROPIC_API_KEY=`, `LLM_MODEL=claude-opus-5-5`, `LLM_PROVIDER=anthropic|fake`, `INTERNAL_TOKEN=dev-secret`. Without a key, seeds become `failed: llm_not_configured`, which is visible and retryable.
 
