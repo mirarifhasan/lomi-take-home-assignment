@@ -182,7 +182,14 @@ export class AttemptsService {
           error: { code: 'job_lost', message: 'The queue job disappeared while running (Redis flushed or lost).', retryable: true },
         },
       });
-      const dispatched = await tx.extractionAttempt.count({ where: { version_id: attempt.version_id, stage: attempt.stage } });
+      const retriedAt = (attempt.version.meta as unknown as VersionMeta).retried_at;
+      const dispatched = await tx.extractionAttempt.count({
+        where: {
+          version_id: attempt.version_id,
+          stage: attempt.stage,
+          ...(retriedAt ? { created_at: { gte: new Date(retriedAt) } } : {}),
+        },
+      });
       if (dispatched >= MAX_DISPATCHES_PER_STAGE) {
         await tx.documentVersion.update({ where: { id: attempt.version_id }, data: { status: 'failed' } });
         return { kind: 'failed' as const };

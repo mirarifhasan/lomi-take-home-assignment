@@ -1,7 +1,39 @@
 # Lomi Take-Home — Architecture & Implementation Plan
 
-> Status: **DRAFT v9** — M0–M4 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
+> Status: **DRAFT v10** — M0–M5 done. Deadline: **Sat 28 Nov 2026, 23:59 UTC**.
 > Brief: https://github.com/Lomi-Labs/take-home-assignment
+
+### Changes in M5 (implementation findings)
+- **Modules:**
+  - `documents/` holds the document commands, the read side, and `GET /document-types`.
+  - `values/` holds the review service and the value view shared by both modules.
+  - Response shapes live in `@lomi/shared` (`api.ts`), so the M6 UI uses the same types.
+- **Upload:**
+  - Multer with in-memory storage, 10 MB limit (413). The PDF check is the `%PDF-` header (400). An unknown `type` is a DTO validation error, so **400, not 422**.
+  - New documents get uuid ids; the seeded ones keep their manifest ids.
+- **New version** (`POST /documents/:id/versions`):
+  - Runs under the document lock: duplicate check against the **current** version's sha (200, `duplicate: true`), then write `v<n+1>/original.pdf`, supersede in-flight versions and cancel their live attempts, insert the version and parse attempt, commit, dispatch.
+  - **The PDF is written while holding the lock**, so two concurrent uploads can't claim the same `v<n>` path. It's still on disk before the row commits.
+- **Retry:**
+  - Only a `failed` current version can be retried (409 otherwise, including a double click).
+  - It starts at `llm` when `text_path` is set.
+  - It sets `meta.retried_at`, and **the reconciler's lost-job budget counts attempts from there**. Without that, a version that had used its 3 re-dispatches would fail again on its first lost job.
+- **Review** (`POST /values/:id/review`):
+  - Runs under the document lock, the same lock finalize takes.
+  - Order of checks: 404, then not the active version (409), then stale `expected_review_id` (409; the key is required, `null` meaning "no review seen"), then approve with a value (400), then invalid correction (422, one entry per field-validator error).
+  - Money corrections are stored with `currency: null` when it's omitted.
+- **Reads:**
+  - `GET /documents` is sorted failed first, then most pending reviews, then newest.
+  - `GET /documents/:id/versions/:n` includes the parsed text, so the UI can highlight evidence offsets.
+  - `GET /values/:id/reviews` walks `previous_value_id` across versions, so carried reviews appear next to their original.
+  - The PDF download is streamed (`StreamableFile`, not wrapped in the envelope).
+- **Tests (2 new e2e, 3 mutants caught):**
+  1. Upload, extract, review (4 approved, 1 corrected), re-upload the same bytes (200, nothing created), upload v2 and re-extract. Exactly `due_date` and `total_amount` are pending, the correction carries over, history spans both versions, and v1 can't be reviewed any more. Also covered: 409 for a stale review id and 422 for a malformed correction.
+  2. Upload validation (400); supersede mid-extraction (v1 `superseded`, its attempt `cancelled`, a late callback gets 409); retry is 409 unless failed, 202 when failed, and 409 on a double click.
+- **Checked live on the dev stack:**
+  - Retrying the 3 seeded documents left failed by M3: the parse stage succeeded, then LLM failed visibly with `llm_not_configured` (no key).
+  - With the fake provider, the retry went **straight to the llm stage** (no re-parse) and the versions were extracted.
+  - v1 approved, then v2 uploaded through the API: 2 fields carried over, the changed due date pending with its previous value, and the fake's gaps back to pending.
 
 ### Changes in M4 (implementation findings)
 - **The worker is organized by stage, with shared plumbing in `common/`:**
@@ -666,7 +698,7 @@ Current version = latest uploaded. Active version = latest extracted (shown and 
 
 | Method & path | Purpose | Status | Errors |
 |---|---|---|---|
-| `POST /documents` | multipart `type`, `title?`, `file` | 202 | 400 invalid PDF, 413 (10 MB), 422 unknown type |
+| `POST /documents` | multipart `type`, `title?`, `file` | 202 | 400 invalid PDF / unknown type, 413 (10 MB) |
 | `POST /documents/:id/versions` | multipart `file`; supersedes in-flight | 202 new / 200 identical | 404, 400, 413 |
 | `GET /documents` | list: title, type, current version + status, active progress | 200 | |
 | `GET /documents/:id` | current version + status/error, active version, values, versions | 200 | 404 |
@@ -675,7 +707,7 @@ Current version = latest uploaded. Active version = latest extracted (shown and 
 | `GET /documents/:id/versions/:n` | any version: status, parsed text, values + reviews | 200 | 404 |
 | `GET /documents/:id/versions/:n/file` | original PDF (`StreamableFile`, unwrapped) | 200 | 404 |
 | `GET /documents/:id/attempts` | prompts, raw responses, errors (debug) | 200 | |
-| `POST /values/:id/review` | approve / correct | 201 | 409 conflict / not active, 422 |
+| `POST /values/:id/review` | approve / correct | 201 | 404, 409 stale review / not active, 400, 422 invalid correction |
 | `GET /values/:id/reviews` | review history | 200 | |
 | `GET /document-types` | field definitions | 200 | |
 | `GET /health` | PG + Redis + storage | 200 / 503 | |
@@ -820,7 +852,7 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 | M2 ✅ | `domain/`: locator, grounding, carry-over + unit tests | 4h |
 | M3 ✅ | Dispatcher (2 queues), stage chaining, internal callbacks, finalize, reconciler + e2e | 4h |
 | M4 ✅ | Worker: parse + llm processors, prompt, Anthropic + Fake, callback client | 3h |
-| M5 | Public endpoints + review flow | 2h |
+| M5 ✅ | Public endpoints + review flow | 2h |
 | M6 | UI: list, detail, review, upload, polling, highlight | 5h |
 | M7 | README, kill/FLUSHALL demo, video | 2h |
 
@@ -865,7 +897,12 @@ Deferred (listed in the README as next steps): the full grounding matrix per typ
 ## 15. Open questions
 
 1. **Gaps carry-over:** stay conservative (always re-pending), or carry over a confirmed-absent gap when the new run also finds nothing?
-2. **Anthropic API key:** needed for a real LLM run (none is set locally, so M4 was verified with `LLM_PROVIDER=fake` and unit tests; the Claude path has not run against the live API yet).
+2. **Anthropic API key: resolved, real runs verified (2026-11-28).** `claude-opus-5-5`, effort `low`:
+   - All 16 fixture fields are correct, each with a verbatim quote.
+   - `median_household_income` is a `not_found` gap.
+   - Invoice v2 leaves exactly `due_date` + `total_amount` pending, and the other 3 approvals carry over.
+   - About 1.5k input / 300 output tokens and about 4 s per document.
+   - Before credits were added, the account's 400 ("credit balance too low") surfaced as a visible, non-retryable `llm_request_rejected`, and the later retry went straight to the llm stage.
 
 Locked: snake_case responses · `claude-opus-5-5` · no deploy.
 

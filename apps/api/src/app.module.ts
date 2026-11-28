@@ -7,12 +7,14 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 import { validateEnv } from './config/env.validation.js';
+import { DocumentsModule } from './documents/documents.module.js';
 import { ExtractionModule } from './extraction/extraction.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { RedisService } from './redis/redis.service.js';
 import { StorageModule } from './storage/storage.module.js';
+import { ValuesModule } from './values/values.module.js';
 
 @Module({
   imports: [
@@ -32,6 +34,8 @@ import { StorageModule } from './storage/storage.module.js';
     }),
     ScheduleModule.forRoot(),
     ExtractionModule,
+    DocumentsModule,
+    ValuesModule,
     HealthModule,
   ],
   // Global request pipeline, registered as providers so the e2e tests get exactly the same one.

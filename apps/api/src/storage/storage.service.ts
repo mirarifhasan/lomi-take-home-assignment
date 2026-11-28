@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { type ReadStream, createReadStream, createWriteStream } from 'node:fs';
 import { access, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -83,6 +83,11 @@ export class StorageService {
 
   read(relativePath: string): Promise<Buffer> {
     return readFile(this.resolve(relativePath));
+  }
+
+  /** For downloads: streamed, never buffered whole. */
+  createReadStream(relativePath: string): ReadStream {
+    return createReadStream(this.resolve(relativePath));
   }
 
   async exists(relativePath: string): Promise<boolean> {

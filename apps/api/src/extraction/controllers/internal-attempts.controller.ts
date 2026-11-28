@@ -28,7 +28,8 @@ export class InternalAttemptsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: StartAttemptDto,
   ): Promise<HandlerResult<StartAttemptResult>> {
-    return { message: 'Attempt started', data: await this.attempts.start(id, body) };
+    const data = await this.attempts.start(id, body);
+    return { message: 'Attempt started', data };
   }
 
   @Post(':id/complete/parse')
@@ -37,7 +38,8 @@ export class InternalAttemptsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: CompleteParseDto,
   ): Promise<HandlerResult<CompleteParseResult>> {
-    return { message: 'Parse recorded', data: await this.attempts.completeParse(id, body) };
+    const data = await this.attempts.completeParse(id, body);
+    return { message: 'Parse recorded', data };
   }
 
   @Post(':id/complete/llm')
@@ -46,7 +48,8 @@ export class InternalAttemptsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: CompleteLlmDto,
   ): Promise<HandlerResult<CompleteLlmResult>> {
-    return { message: 'Extraction recorded', data: await this.finalize.completeLlm(id, body) };
+    const data = await this.finalize.completeLlm(id, body);
+    return { message: 'Extraction recorded', data };
   }
 
   @Post(':id/fail')

@@ -49,7 +49,9 @@ describe('extraction coordination (e2e: Postgres + Redis, worker played by the t
     // The API (not the worker) chained the llm stage, with a self-describing payload.
     const llmAttemptId: string = parsed.body.data.next_attempt_id;
     const llmJob = await dispatcher.queueFor(AttemptStage.llm).getJob(llmAttemptId);
-    expect((llmJob?.data as LlmJob).text).toEqual({ path: 'documents/doc-e2e-flow/v1/parsed.txt', sha256: text.sha256 });
+    expect(llmJob?.data as LlmJob | undefined).toMatchObject({
+      text: { path: 'documents/doc-e2e-flow/v1/parsed.txt', sha256: text.sha256 },
+    });
 
     await callback(app, `${llmAttemptId}/start`, { try: 1 }).expect(200);
     const completion = { prompt: { system: 'p' }, response: { id: 'r' }, meta: { model: 'fake' }, candidates: INVOICE_V1_CANDIDATES };

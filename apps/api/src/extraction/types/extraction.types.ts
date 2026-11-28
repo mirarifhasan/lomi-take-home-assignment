@@ -7,6 +7,8 @@ export interface VersionMeta {
   file: { original_name: string; mime_type: string; size: number; sha256: string };
   /** Set by the parse stage's completion; frozen afterwards. */
   text?: ParsedTextInfo;
+  /** Set by a manual retry; the reconciler's lost-job budget counts attempts from here. */
+  retried_at?: string;
 }
 
 /** Shape of extraction_attempts.error (jsonb). */
